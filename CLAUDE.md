@@ -4,7 +4,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project state
 
-`ventas` is a Tauri 2 desktop app with a React 19 + TypeScript frontend built by Vite. It is still the unmodified `create-tauri-app` template: the only feature is the `greet` demo, and there is no sales ("ventas") domain code, persistence, or routing yet. The directory is not a git repository.
+`ventas` is a Tauri 2 desktop app with a React 19 + TypeScript frontend built by Vite. The app code is still the unmodified `create-tauri-app` template: the only feature is the `greet` demo, and there is no sales ("ventas") domain code, persistence, or routing yet.
+
+The work so far is the design of a generic pharmacy sales system for Bolivia (one branch, one PC, SQLite, FEFO lots, controlled drugs, SIAT invoicing), kept in `docs/`:
+
+- `docs/modelo/00N_*.md` and `.sql`: modules 001 to 006 (catalog and lots, promotions and loyalty, sales and cash, prescriptions and control books, SIAT billing, purchases). Each `.md` lists its rules and what was verified against sources and what was not. The `.sql` files are the schema and will become the migrations.
+- `docs/modelo/pruebas/`: Python scripts that load the schemas into in-memory SQLite and check the constraints. Run from `docs/modelo`, e.g. `python pruebas/probar_006.py 001_catalogo_lotes.sql 002_promociones_fidelidad.sql 003_ventas_caja.sql 004_recetas_libros.sql 006_compras_proveedores.sql` (each suite lists the schemas it needs in its `.md`). All 512 checks pass.
+- `docs/plan_implementacion.md`: phased implementation plan and confirmed decisions. Phase 0 (technical base) has not started.
+
+The repository is `Jesus-Reynaldo/ventas` on GitHub, branch `main`. Global git ignore rules on the author's machine exclude `docs/` and `.claude`; this repo's `.gitignore` re-includes them. Money is stored as integer centavos and percentages as basis points, and the database is meant to be the last barrier for the business rules (triggers and the `v_*_descuadre` views), with Rust use cases consulting those views inside the same transaction.
 
 ## Commands
 

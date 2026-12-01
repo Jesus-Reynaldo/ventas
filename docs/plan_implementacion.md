@@ -1,8 +1,10 @@
 # Plan de implementación
 
-Estado: propuesta. Parte del diseño de datos de `docs/modelo/` (módulos 001 a 006, 512 comprobaciones de esquema). La aplicación sigue siendo la plantilla de Tauri: no hay código de dominio.
+Estado: supuestos de las decisiones previas confirmados por el usuario el 2026-12-01 ("están bien tus supuestos"); la implementación aún no empezó. Parte del diseño de datos de `docs/modelo/` (módulos 001 a 006, 512 comprobaciones de esquema). La aplicación sigue siendo la plantilla de Tauri: no hay código de dominio.
 
-## Decisiones previas (bloquean el inicio)
+## Decisiones previas
+
+Las propuestas 1 a 4 quedan confirmadas. La 5 depende de trámites externos: el ambiente piloto y el token del SIAT todavía no están gestionados, y bloquean solo la Fase 5. Falta además la confirmación del regente o el SEDES sobre los plazos de receta (10 y 15 días).
 
 | # | Decisión | Propuesta | Por qué importa |
 |---|---|---|---|
