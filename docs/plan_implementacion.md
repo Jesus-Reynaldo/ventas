@@ -1,0 +1,90 @@
+# Plan de implementación
+
+Estado: propuesta. Parte del diseño de datos de `docs/modelo/` (módulos 001 a 006, 512 comprobaciones de esquema). La aplicación sigue siendo la plantilla de Tauri: no hay código de dominio.
+
+## Decisiones previas (bloquean el inicio)
+
+| # | Decisión | Propuesta | Por qué importa |
+|---|---|---|---|
+| 1 | ¿Una PC o varias cajas en red? | Una PC con SQLite local | Varias cajas escribiendo a la vez exigen un servidor de base de datos; cambia la arquitectura entera |
+| 2 | Roles y permisos | Módulo 007 antes de los casos de uso | Descuentos, FEFO, regente y excepciones de compra dependen de ellos |
+| 3 | Impresión | Ticket térmico 80 mm; la factura SIAT en rollo o carta, a definir | Afecta el cierre de venta |
+| 4 | Respaldo | Copia automática diaria del archivo SQLite a otra carpeta o unidad | Es el único dato del negocio |
+| 5 | Acceso al SIAT | Ambiente piloto y token delegado, tramitados en paralelo | Sin ellos la facturación no se puede probar |
+
+## Arquitectura
+
+```
+React (src/)  ──invoke──▶  comandos Tauri (src-tauri/src/comandos/)
+                                  │  validan entrada, mapean errores
+                                  ▼
+                          casos de uso (src-tauri/src/aplicacion/)
+                                  │  una transacción BEGIN IMMEDIATE por caso de uso
+                                  ▼
+                          dominio (reglas puras: FEFO, redondeo, puntos, CUF)
+                                  ▼
+                          repositorios (rusqlite)  ──▶  SQLite (migraciones = los .sql del modelo)
+```
+
+- Los `.sql` de `docs/modelo/` pasan a ser migraciones numeradas. La base de datos sigue siendo la última barrera; Rust no la reemplaza.
+- Las vistas `v_venta_descuadre` y `v_compra_descuadre` se consultan dentro de la misma transacción antes de confirmar.
+- Dinero en `i64` de centavos y porcentajes en puntos básicos, igual que el esquema. Sin `f64` en cálculos de dinero.
+- Cada comando devuelve un error tipado (código estable y mensaje en español); el frontend no interpreta texto de SQLite.
+- Dependencias a añadir: `rusqlite` (con `bundled`), `thiserror`, `serde_json`, `time` o `chrono`, y una librería de migraciones simple. El frontend arranca con React Router y un cliente de datos ligero; no hay tests ni linter configurados, así que se añaden `vitest` y `cargo test`.
+
+## Fases
+
+Cada fase termina con algo que se puede usar y probar. Las pruebas de Rust se hacen contra una base en memoria con las migraciones reales.
+
+### Fase 0: base técnica
+- Estructura de carpetas, manejo de errores, conexión con `foreign_keys` y `recursive_triggers` activados, migraciones automáticas al arrancar.
+- Pruebas que carguen las migraciones y reproduzcan los casos más importantes de `docs/modelo/pruebas/`.
+- Respaldo diario y ubicación del archivo de datos.
+- Resultado: la app abre, crea la base y se puede respaldar.
+
+### Fase 1: usuarios, permisos y configuración (módulo 007 de diseño primero)
+- Inicio de sesión local, roles, permisos por acción, auditoría general.
+- Configuración de la farmacia y de la sucursal.
+
+### Fase 2: catálogo y stock
+- Laboratorios, líneas, productos, presentaciones, códigos de barras y precios.
+- Lotes, ubicaciones y movimientos; ajustes, bajas y traslados.
+- Pantallas de catálogo y de existencias con alertas de vencimiento y stock mínimo.
+- Conteo físico y actas de baja (diseño pendiente).
+
+### Fase 3: compras
+- Borrador, recepción por lotes y confirmación (006), con autorización de controlados y cadena de frío.
+- Pagos y devoluciones al proveedor.
+
+### Fase 4: venta y caja (el núcleo)
+- Punto de venta: búsqueda por nombre y código, fracciones, FEFO por lote, promociones, puntos y pago mixto.
+- Apertura y cierre de turno, retiros, devoluciones y anulaciones.
+- Recetas, retirante y asientos de libros para controlados.
+
+### Fase 5: facturación SIAT
+- Primero en piloto: CUIS, CUFD, emisión en línea, anulación, eventos significativos y contingencia.
+- Cola de envíos con reintentos. Las fórmulas y reglas marcadas como "sin verificar" en `005_facturacion_siat.md` se validan aquí, con el servicio real.
+
+### Fase 6: reportes y cierre
+- Kardex valorizado, utilidad, libro de compras, libros y informes de controlados, ventas por turno.
+- Instalador, actualización y manual de operación.
+
+## Orden recomendado y primer paso
+
+Fase 0, luego la rebanada más corta que cruza todas las capas: **catálogo mínimo + lote + venta simple con FEFO** (partes de las fases 2 y 4). Con eso se ve una venta real de punta a punta y se comprueba que el diseño aguanta antes de construir el resto. Después se amplía fase por fase.
+
+## Qué falta definir
+
+- **Diseño:** módulo 007 (usuarios y permisos), inventario físico y bajas, orden de compra, formatos de reportes.
+- **Validación externa:** plazos de recetas con el regente o el SEDES, reglas de controlados, formatos de informes, y las fórmulas del SIAT en el piloto.
+- **Operación:** impresoras, lector de códigos de barras, equipo de caja, quién instala y respalda.
+
+## Riesgos
+
+| Riesgo | Mitigación |
+|---|---|
+| El diseño aún no se probó con código | Empezar por la rebanada vertical antes de más módulos |
+| Las reglas del SIAT cambian o difieren del resumen consultado | Aislarlas en un módulo propio y validarlas en el piloto desde la Fase 5; no esperar al final |
+| Pérdida de datos por tener un solo archivo | Respaldo automático desde la Fase 0 |
+| Dos cajas necesarias más adelante | Decidirlo ahora (decisión 1); migrar después es costoso |
+| Reglas de controlados interpretadas mal | Revisión con el regente antes de cerrar la Fase 4 |

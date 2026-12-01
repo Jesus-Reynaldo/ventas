@@ -1,0 +1,45 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Datos y respaldos locales de la farmacia
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+respaldos/
+
+# Configuración local de Claude Code y secretos
+.claude/settings.local.json
+.env
+.env.*
+
+# Python
+__pycache__/
+*.pyc
+
+# Este repo sí versiona el diseño y las skills (anula el ignore global)
+!docs/*
+!.claude
