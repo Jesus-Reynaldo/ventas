@@ -70,7 +70,38 @@ export interface CierreTurno {
   diferenciaCentavos: number;
 }
 
+export interface UsuarioSesion {
+  id: number;
+  sesionId: number;
+  nombre: string;
+  login: string;
+  rol: string;
+  debeCambiarClave: boolean;
+  permisos: string[];
+}
+
+export interface EstadoInicio {
+  requiereAsistente: boolean;
+  farmacia: string;
+  usuario: UsuarioSesion | null;
+}
+
+export interface DatosAsistente {
+  nombreAdministrador: string;
+  login: string;
+  clave: string;
+  nombreFarmacia: string;
+  direccion?: string;
+  ciudad?: string;
+  telefono?: string;
+}
+
 export const api = {
+  estadoInicio: () => invoke<EstadoInicio>("estado_inicio"),
+  asistenteInicial: (datos: DatosAsistente) => invoke<UsuarioSesion>("asistente_inicial", { datos }),
+  iniciarSesion: (login: string, clave: string) => invoke<UsuarioSesion>("iniciar_sesion", { login, clave }),
+  cerrarSesion: () => invoke<void>("cerrar_sesion"),
+  cambiarClave: (actual: string, nueva: string) => invoke<UsuarioSesion>("cambiar_clave", { actual, nueva }),
   resumenTurno: () => invoke<ResumenTurno | null>("resumen_turno_actual"),
   registrarMovimientoCaja: (tipo: "INGRESO" | "RETIRO" | "GASTO", montoCentavos: number, motivo: string) =>
     invoke<void>("registrar_movimiento_caja", { tipo, montoCentavos, motivo }),
