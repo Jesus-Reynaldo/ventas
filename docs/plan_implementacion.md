@@ -43,6 +43,7 @@ Cada fase termina con algo que se puede usar y probar. Las pruebas de Rust se ha
 - Pruebas que carguen las migraciones y reproduzcan los casos más importantes de `docs/modelo/pruebas/`.
 - Respaldo diario y ubicación del archivo de datos.
 - Resultado: la app abre, crea la base y se puede respaldar.
+- Estado (2026-12-02): hecho en `src-tauri/src/` (errores, conexión, migraciones 001 a 006, respaldo diario, 18 pruebas). Pendiente: reproducir más casos de `pruebas/` en Rust a medida que se construya cada módulo, y elegir otra unidad para los respaldos (Fase 1).
 
 ### Fase 1: usuarios, permisos y configuración (módulo 007 de diseño primero)
 - Inicio de sesión local, roles, permisos por acción, auditoría general.

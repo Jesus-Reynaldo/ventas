@@ -10,9 +10,17 @@ The work so far is the design of a generic pharmacy sales system for Bolivia (on
 
 - `docs/modelo/00N_*.md` and `.sql`: modules 001 to 006 (catalog and lots, promotions and loyalty, sales and cash, prescriptions and control books, SIAT billing, purchases). Each `.md` lists its rules and what was verified against sources and what was not. The `.sql` files are the schema and will become the migrations.
 - `docs/modelo/pruebas/`: Python scripts that load the schemas into in-memory SQLite and check the constraints. Run from `docs/modelo`, e.g. `python pruebas/probar_006.py 001_catalogo_lotes.sql 002_promociones_fidelidad.sql 003_ventas_caja.sql 004_recetas_libros.sql 006_compras_proveedores.sql` (each suite lists the schemas it needs in its `.md`). All 512 checks pass.
-- `docs/plan_implementacion.md`: phased implementation plan and confirmed decisions. Phase 0 (technical base) has not started.
+- `docs/plan_implementacion.md`: phased implementation plan and confirmed decisions. Phase 0 (technical base) is implemented in `src-tauri/src/` (see Architecture); the frontend is still the template.
 
 The repository is `Jesus-Reynaldo/ventas` on GitHub, branch `main`. Global git ignore rules on the author's machine exclude `docs/` and `.claude`; this repo's `.gitignore` re-includes them. Money is stored as integer centavos and percentages as basis points, and the database is meant to be the last barrier for the business rules (triggers and the `v_*_descuadre` views), with Rust use cases consulting those views inside the same transaction.
+
+## Rust base (Phase 0)
+
+- `src-tauri/src/error.rs`: `ErrorApp` with a stable `codigo` and a Spanish `mensaje`; it serializes to `{codigo, mensaje}` for the frontend. SQLite constraint errors are mapped by extended code (trigger `RAISE` becomes `REGLA_NEGOCIO` keeping the trigger's Spanish text; the rest get generic messages).
+- `src-tauri/src/bd/`: `abrir()` opens the file with WAL, `foreign_keys` and `recursive_triggers` on (per connection, so every new connection must go through `configurar`); `migraciones.rs` applies `src-tauri/migraciones/*.sql` in order, one `IMMEDIATE` transaction each, tracked in `PRAGMA user_version`; `respaldo.rs` makes a daily verified `VACUUM INTO` copy (`ventas-AAAA-MM-DD.db`, last 30 kept) from a background thread, with Bolivia date (UTC-4).
+- `src-tauri/migraciones/` is a copy of `docs/modelo/00N_*.sql`. A version that reached a real database is never edited; changes go in a new migration. While nothing is deployed, edit the design in `docs/modelo` and re-copy.
+- Data lives in the Tauri `app_data_dir` (`ventas.db`, backups in `respaldos/`). Choosing another drive for backups is pending (Phase 1 configuration).
+- `cargo test --manifest-path src-tauri/Cargo.toml` runs 18 tests against the real migrations. On Linux, building needs the GTK/WebKit dev packages (`libgtk-3-dev`, `libwebkit2gtk-4.1-dev`, `libsoup-3.0-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`).
 
 ## Commands
 
@@ -26,7 +34,7 @@ Use npm (`package-lock.json`).
 | `npm run build` | Type-check with `tsc`, then build the frontend into `dist/`. |
 | `cargo check --manifest-path src-tauri/Cargo.toml` | Check the Rust code without launching the app. |
 
-No test framework or linter is configured on either side. Static checking of the frontend comes from `tsc`, with `strict`, `noUnusedLocals` and `noUnusedParameters` enabled, so unused symbols fail the build. `tsc` only includes `src/`.
+Rust has `cargo test`; there is no frontend test framework or linter. Static checking of the frontend comes from `tsc`, with `strict`, `noUnusedLocals` and `noUnusedParameters` enabled, so unused symbols fail the build. `tsc` only includes `src/`.
 
 ## Architecture
 
