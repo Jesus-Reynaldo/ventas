@@ -77,7 +77,7 @@ Cada fase termina con algo que se puede usar y probar. Las pruebas de Rust se ha
 Fase 0, luego la rebanada más corta que cruza todas las capas: **catálogo mínimo + lote + venta simple con FEFO** (partes de las fases 2 y 4). Con eso se ve una venta real de punta a punta y se comprueba que el diseño aguanta antes de construir el resto. Después se amplía fase por fase.
 
 ### Rebanada vertical (2026-12-02)
-Hecha en el backend, con 33 pruebas: catálogo mínimo, lote, entrada de stock, apertura de turno y `confirmar_venta` con FEFO por lote, pago mixto, idempotencia y verificación con `v_venta_descuadre`. Solo vende productos de venta libre en modo `SIN_FACTURA`. Falta la pantalla y los comandos de Tauri que la exponen, y sembrar ubicación, punto de venta y configuración fiscal.
+Hecha en el backend, con 33 pruebas: catálogo mínimo, lote, entrada de stock, apertura de turno y `confirmar_venta` con FEFO por lote, pago mixto, idempotencia y verificación con `v_venta_descuadre`. Solo vende productos de venta libre en modo `SIN_FACTURA`. Después se añadieron los comandos de Tauri, una pantalla mínima de venta y de alta de productos, y datos iniciales provisionales (usuario, mostrador, caja, modo `SIN_FACTURA`). Se comprobó que la app arranca, migra, siembra y respalda; la pantalla todavía no se probó con clics.
 
 ## Qué falta definir
 

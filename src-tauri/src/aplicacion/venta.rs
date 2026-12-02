@@ -52,7 +52,6 @@ struct Producto {
     descripcion: String,
     factor: i64,
     categoria_id: i64,
-    categoria: String,
     antimicrobiano: bool,
     precio_id: i64,
     precio: i64,
@@ -216,7 +215,7 @@ fn cargar_producto(tx: &Transaction, presentacion_id: i64, ahora: &str) -> Resul
         )
         .optional()?
         .ok_or_else(|| ErrorApp::Validacion(format!("{descripcion} no tiene precio vigente")))?;
-    Ok(Producto { producto_id, descripcion, factor, categoria_id, categoria, antimicrobiano, precio_id, precio })
+    Ok(Producto { producto_id, descripcion, factor, categoria_id, antimicrobiano, precio_id, precio })
 }
 
 /// Consulta FEFO de `001_catalogo_lotes.sql`: lotes disponibles, no vencidos, en ubicaciones de venta.

@@ -2,6 +2,8 @@
 //! para poder probarse con fechas fijas, y abre una transacción `BEGIN IMMEDIATE`.
 pub mod catalogo;
 pub mod caja;
+pub mod consulta;
+pub mod inicio;
 pub mod venta;
 
 use crate::error::{ErrorApp, Resultado};

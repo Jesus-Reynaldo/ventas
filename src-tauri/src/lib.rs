@@ -1,9 +1,9 @@
 mod aplicacion;
 mod bd;
+mod comandos;
 mod dominio;
 mod error;
 
-use error::ErrorApp;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::Manager;
@@ -15,14 +15,6 @@ pub struct Bd(pub Mutex<rusqlite::Connection>);
 pub struct Rutas {
     pub datos: PathBuf,
     pub respaldos: PathBuf,
-}
-
-/// Crea un respaldo del día ahora si todavía no existe uno. Devuelve su ruta.
-#[tauri::command]
-fn respaldar_ahora(bd: tauri::State<Bd>, rutas: tauri::State<Rutas>) -> Result<Option<String>, ErrorApp> {
-    let c = bd.0.lock().map_err(|_| ErrorApp::Bd("candado envenenado".into()))?;
-    let r = bd::respaldo::respaldar_si_falta(&c, &rutas.respaldos, &bd::respaldo::fecha_hoy(), bd::respaldo::CONSERVAR)?;
-    Ok(r.map(|p| p.to_string_lossy().into_owned()))
 }
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
@@ -40,13 +32,23 @@ pub fn run() {
             // configuración (Fase 1) permita elegir otra unidad.
             let base = app.path().app_data_dir()?;
             let rutas = Rutas { datos: base.join("ventas.db"), respaldos: base.join("respaldos") };
-            let conexion = bd::abrir(&rutas.datos)?;
+            let mut conexion = bd::abrir(&rutas.datos)?;
+            aplicacion::inicio::sembrar_minimo(&mut conexion, &comandos::ahora_utc())?;
             bd::respaldo::iniciar_diario(rutas.datos.clone(), rutas.respaldos.clone());
             app.manage(Bd(Mutex::new(conexion)));
             app.manage(rutas);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![greet, respaldar_ahora])
+        .invoke_handler(tauri::generate_handler![
+            greet,
+            comandos::respaldar_ahora,
+            comandos::turno_actual,
+            comandos::abrir_turno,
+            comandos::buscar_productos,
+            comandos::crear_producto,
+            comandos::medios_de_pago,
+            comandos::confirmar_venta
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
