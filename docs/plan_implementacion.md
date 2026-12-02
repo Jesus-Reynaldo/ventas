@@ -59,6 +59,7 @@ Cada fase termina con algo que se puede usar y probar. Las pruebas de Rust se ha
 - Estado (2026-12-02): hecha la parte de existencias: resumen con alertas, lotes, ajustes, bajas, saldo inicial y cambio de estado de lote (`aplicacion/stock.rs`, pestaña Existencias, 10 pruebas). Decisión: la alerta de stock mínimo solo se activa si el producto tiene un mínimo mayor que cero; la regla S de `001` ("menor o igual") marcaría como bajo mínimo todo producto sin mínimo configurado y sin existencias. Pendiente: editar productos y su mínimo, laboratorios y líneas, presentaciones y códigos de barras desde pantalla, traslados entre ubicaciones (hoy hay solo Mostrador), conteo físico, y controlados (esperan los libros de la Fase 4).
 
 ### Fase 3: compras
+- Estado (2026-12-02): hecho el primer corte para productos no controlados: proveedores, borrador, recepción por lotes con costo repartido exacto, confirmación contra `v_compra_descuadre`, último costo por proveedor y excepciones con motivo (vida útil corta, salto de costo). `aplicacion/compras.rs`, pestaña Compras, 9 pruebas; la pantalla aún no se probó en la app real. Pendiente: pagos y devoluciones al proveedor, autorización de ingreso y asiento de libro para controlados, temperatura de cadena de frío, y el prorrateo de un descuento global (CP13).
 - Borrador, recepción por lotes y confirmación (006), con autorización de controlados y cadena de frío.
 - Pagos y devoluciones al proveedor.
 

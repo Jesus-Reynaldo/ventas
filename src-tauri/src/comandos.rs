@@ -3,7 +3,7 @@
 
 use crate::aplicacion::inicio::{PUNTO_VENTA_PROVISIONAL, UBICACION_MOSTRADOR};
 use crate::aplicacion::seguridad::{self, UsuarioSesion};
-use crate::aplicacion::{caja, catalogo, configuracion, consulta, productos, stock, usuarios, venta};
+use crate::aplicacion::{caja, catalogo, compras, configuracion, consulta, productos, stock, usuarios, venta};
 use crate::error::{ErrorApp, Resultado};
 use crate::{Bd, Rutas, SesionActiva, Sesiones};
 use rusqlite::Connection;
@@ -673,4 +673,149 @@ pub fn nuevo_codigo_barras(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, pr
 #[tauri::command]
 pub fn cambiar_precio(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, presentacion_id: i64, precio_centavos: i64) -> Resultado<()> {
     con_sesion(&bd, &ses, Requisito::Permiso("catalogo.precios"), |c, u, ahora| catalogo::cambiar_precio(c, presentacion_id, precio_centavos, u.id, ahora))
+}
+
+// ---------------------------------------------------------------- Proveedores y compras
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProveedorDto {
+    pub nombre: String,
+    pub nit: Option<String>,
+    pub telefono: Option<String>,
+    pub email: Option<String>,
+}
+
+impl ProveedorDto {
+    fn datos(&self) -> compras::DatosProveedor<'_> {
+        compras::DatosProveedor { nombre: &self.nombre, nit: self.nit.as_deref(), telefono: self.telefono.as_deref(), email: self.email.as_deref() }
+    }
+}
+
+#[tauri::command]
+pub fn listar_proveedores(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, incluir_inactivos: bool) -> Resultado<Vec<compras::FilaProveedor>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("compras.registrar"), |c, _, _| compras::listar_proveedores(c, incluir_inactivos))
+}
+
+#[tauri::command]
+pub fn crear_proveedor(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, proveedor: ProveedorDto) -> Resultado<i64> {
+    con_sesion(&bd, &ses, Requisito::Permiso("compras.registrar"), |c, u, ahora| compras::crear_proveedor(c, &proveedor.datos(), u.id, ahora))
+}
+
+#[tauri::command]
+pub fn editar_proveedor(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, proveedor_id: i64, proveedor: ProveedorDto) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("compras.registrar"), |c, u, ahora| compras::editar_proveedor(c, proveedor_id, &proveedor.datos(), u.id, ahora))
+}
+
+#[tauri::command]
+pub fn cambiar_activo_proveedor(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, proveedor_id: i64, activo: bool) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("compras.registrar"), |c, u, ahora| compras::cambiar_activo_proveedor(c, proveedor_id, activo, u.id, ahora))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompraDto {
+    pub proveedor_id: i64,
+    pub doc_tipo: String,
+    pub doc_numero: String,
+    pub doc_autorizacion: Option<String>,
+    pub doc_fecha: String,
+    pub total_documento_centavos: i64,
+    pub condicion: String,
+    pub pagar_hasta: Option<String>,
+    pub observacion: Option<String>,
+    pub lineas: Vec<LineaCompraDto>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LineaCompraDto {
+    pub presentacion_id: i64,
+    pub cantidad: i64,
+    pub bonificacion: i64,
+    pub costo_bruto_centavos: i64,
+    pub descuento_centavos: i64,
+}
+
+#[tauri::command]
+pub fn listar_compras(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, estado: Option<String>) -> Resultado<Vec<compras::FilaCompra>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("compras.registrar"), |c, _, _| compras::listar(c, estado.as_deref()))
+}
+
+#[tauri::command]
+pub fn detalle_compra(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, compra_id: i64) -> Resultado<compras::DetalleCompra> {
+    con_sesion(&bd, &ses, Requisito::Permiso("compras.registrar"), |c, _, _| compras::detalle(c, compra_id))
+}
+
+/// Crea (sin `compra_id`) o reemplaza un borrador de compra. No mueve stock.
+#[tauri::command]
+pub fn guardar_compra_borrador(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, compra_id: Option<i64>, compra: CompraDto) -> Resultado<i64> {
+    con_sesion(&bd, &ses, Requisito::Permiso("compras.registrar"), |c, u, ahora| {
+        let lineas: Vec<compras::LineaNueva> = compra
+            .lineas
+            .iter()
+            .map(|l| compras::LineaNueva {
+                presentacion_id: l.presentacion_id,
+                cantidad: l.cantidad,
+                bonificacion: l.bonificacion,
+                costo_bruto_centavos: l.costo_bruto_centavos,
+                descuento_centavos: l.descuento_centavos,
+            })
+            .collect();
+        compras::guardar_borrador(
+            c,
+            compra_id,
+            &compras::Cabecera {
+                proveedor_id: compra.proveedor_id,
+                doc_tipo: &compra.doc_tipo,
+                doc_numero: &compra.doc_numero,
+                doc_autorizacion: compra.doc_autorizacion.as_deref(),
+                doc_fecha: &compra.doc_fecha,
+                total_documento_centavos: compra.total_documento_centavos,
+                condicion: &compra.condicion,
+                pagar_hasta: compra.pagar_hasta.as_deref(),
+                observacion: compra.observacion.as_deref(),
+            },
+            &lineas,
+            u.id,
+            ahora,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn cancelar_compra(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, compra_id: i64) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("compras.registrar"), |c, u, ahora| compras::cancelar(c, compra_id, u.id, ahora))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecepcionDto {
+    pub linea: i64,
+    pub ubicacion_id: i64,
+    pub lotes: Vec<LoteRecibidoDto>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoteRecibidoDto {
+    pub numero: String,
+    pub vencimiento: Option<String>,
+    pub cantidad_base: i64,
+}
+
+/// Recibe los lotes y confirma la compra. `excepcion_motivo` autoriza vida útil corta o un salto de costo.
+#[tauri::command]
+pub fn confirmar_compra(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, compra_id: i64, recepcion: Vec<RecepcionDto>, excepcion_motivo: Option<String>) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("compras.confirmar"), |c, u, ahora| {
+        let r: Vec<compras::Recepcion> = recepcion
+            .iter()
+            .map(|r| compras::Recepcion {
+                linea: r.linea,
+                ubicacion_id: r.ubicacion_id,
+                lotes: r.lotes.iter().map(|l| compras::LoteRecibido { numero: &l.numero, vencimiento: l.vencimiento.as_deref(), cantidad_base: l.cantidad_base }).collect(),
+            })
+            .collect();
+        compras::confirmar(c, compra_id, &r, excepcion_motivo.as_deref(), u.id, ahora)
+    })
 }
