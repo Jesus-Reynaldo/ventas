@@ -2,16 +2,18 @@ import { useCallback, useEffect, useState } from "react";
 import Acceso, { CambiarClave } from "./Acceso";
 import Caja from "./Caja";
 import Productos from "./Productos";
+import Usuarios from "./Usuarios";
 import Venta from "./Venta";
 import { api, mensajeDeError, type EstadoInicio, type UsuarioSesion } from "./api";
 import "./App.css";
 
-type Vista = "venta" | "caja" | "productos";
+type Vista = "venta" | "caja" | "productos" | "usuarios";
 
 const PESTANAS: { vista: Vista; texto: string; permiso: string }[] = [
   { vista: "venta", texto: "Venta", permiso: "venta.vender" },
   { vista: "caja", texto: "Caja", permiso: "caja.turno_propio" },
   { vista: "productos", texto: "Productos", permiso: "catalogo.editar" },
+  { vista: "usuarios", texto: "Usuarios", permiso: "usuarios.gestionar" },
 ];
 
 export default function App() {
@@ -67,7 +69,10 @@ export default function App() {
         <button onClick={salir}>Salir</button>
       </nav>
       {!actual ? <p className="vacio">Su rol no tiene pantallas disponibles.</p>
-        : actual.vista === "venta" ? <Venta /> : actual.vista === "caja" ? <Caja /> : <Productos />}
+        : actual.vista === "venta" ? <Venta />
+        : actual.vista === "caja" ? <Caja />
+        : actual.vista === "productos" ? <Productos />
+        : <Usuarios yo={usuario} />}
     </main>
   );
 }

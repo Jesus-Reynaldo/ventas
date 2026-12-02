@@ -96,7 +96,40 @@ export interface DatosAsistente {
   telefono?: string;
 }
 
+export interface FilaUsuario {
+  id: number;
+  nombre: string;
+  login: string | null;
+  rol: string;
+  activo: boolean;
+  matriculaProfesional: string | null;
+  ultimoAcceso: string | null;
+  bloqueado: boolean;
+}
+
+export interface FilaRol {
+  codigo: string;
+  nombre: string;
+  esSistema: boolean;
+  activo: boolean;
+  permisos: string[];
+}
+
+export interface UsuarioNuevo {
+  nombre: string;
+  login: string;
+  rol: string;
+  claveTemporal: string;
+  matriculaProfesional?: string;
+}
+
 export const api = {
+  listarUsuarios: () => invoke<FilaUsuario[]>("listar_usuarios"),
+  listarRoles: () => invoke<FilaRol[]>("listar_roles"),
+  crearUsuario: (usuario: UsuarioNuevo) => invoke<number>("crear_usuario", { usuario }),
+  cambiarRolUsuario: (id: number, rol: string, matricula?: string) => invoke<void>("cambiar_rol_usuario", { id, rol, matricula }),
+  cambiarEstadoUsuario: (id: number, activo: boolean) => invoke<void>("cambiar_estado_usuario", { id, activo }),
+  restablecerClaveUsuario: (id: number, temporal: string) => invoke<void>("restablecer_clave_usuario", { id, temporal }),
   estadoInicio: () => invoke<EstadoInicio>("estado_inicio"),
   asistenteInicial: (datos: DatosAsistente) => invoke<UsuarioSesion>("asistente_inicial", { datos }),
   iniciarSesion: (login: string, clave: string) => invoke<UsuarioSesion>("iniciar_sesion", { login, clave }),
