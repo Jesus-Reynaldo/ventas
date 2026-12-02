@@ -101,7 +101,9 @@ pub fn run() {
             comandos::listar_ventas_dia,
             comandos::detalle_venta,
             comandos::registrar_devolucion,
-            comandos::anular_venta
+            comandos::anular_venta,
+            comandos::pendientes_devolucion,
+            comandos::reingresar_devolucion
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

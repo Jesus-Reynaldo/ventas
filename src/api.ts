@@ -345,7 +345,21 @@ export interface DevolucionRegistrada {
   repetida: boolean;
 }
 
+export interface PendienteRevision {
+  loteId: number;
+  ubicacionId: number;
+  producto: string;
+  unidadBase: string;
+  lote: string;
+  vencimiento: string | null;
+  cantidad: number;
+  impedimento: string | null;
+}
+
 export const api = {
+  pendientesDevolucion: () => llamar<PendienteRevision[]>("pendientes_devolucion"),
+  reingresarDevolucion: (loteId: number, haciaUbicacionId: number, cantidad: number, claveOperacion: string) =>
+    llamar<void>("reingresar_devolucion", { loteId, haciaUbicacionId, cantidad, claveOperacion }),
   listarVentasDia: (fechaLocal: string) => llamar<FilaVentaDia[]>("listar_ventas_dia", { fechaLocal }),
   detalleVenta: (ventaId: number) => llamar<DetalleVenta>("detalle_venta", { ventaId }),
   registrarDevolucion: (devolucion: DevolucionPedida) => llamar<DevolucionRegistrada>("registrar_devolucion", { devolucion }),

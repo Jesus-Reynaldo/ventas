@@ -331,6 +331,107 @@ pub fn detalle_venta(c: &Connection, venta_id: i64) -> Resultado<DetalleVenta> {
     Ok(DetalleVenta { cabecera, con_puntos_o_descuento: especial, lineas, devoluciones })
 }
 
+// ---------------------------------------------------------------- Revisión de lo devuelto
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendienteRevision {
+    pub lote_id: i64,
+    pub ubicacion_id: i64,
+    pub producto: String,
+    pub unidad_base: String,
+    pub lote: String,
+    pub vencimiento: Option<String>,
+    pub cantidad: i64,
+    /// Por qué no se puede reingresar (vencido, no disponible, cadena de frío); `None` si se puede.
+    pub impedimento: Option<String>,
+}
+
+/// Lo que espera en `Devoluciones`: se reingresa a una ubicación de venta o se da de baja.
+pub fn pendientes_de_revision(c: &Connection, ahora: &str) -> Resultado<Vec<PendienteRevision>> {
+    let mut st = c.prepare(
+        "SELECT e.lote_id, e.ubicacion_id, p.nombre_comercial, p.unidad_base, l.numero, l.fecha_vencimiento, e.cantidad,
+                CASE WHEN l.estado <> 'DISPONIBLE' THEN 'El lote está ' || lower(l.estado) || ': resuélvalo en Existencias o dé de baja'
+                     WHEN l.fecha_vencimiento < date(?1, '-4 hours') THEN 'Está vencido: solo se puede dar de baja'
+                     WHEN p.cadena_frio <> 0 THEN 'Es de cadena de frío: no se reingresa, se da de baja'
+                END
+         FROM existencia e JOIN ubicacion u ON u.id = e.ubicacion_id AND u.nombre = ?2
+         JOIN lote l ON l.id = e.lote_id JOIN producto p ON p.id = l.producto_id
+         WHERE e.cantidad > 0 ORDER BY p.nombre_comercial COLLATE NOCASE, l.fecha_vencimiento",
+    )?;
+    let filas = st
+        .query_map(params![ahora, UBICACION_DEVOLUCIONES], |f| {
+            Ok(PendienteRevision { lote_id: f.get(0)?, ubicacion_id: f.get(1)?, producto: f.get(2)?, unidad_base: f.get(3)?, lote: f.get(4)?, vencimiento: f.get(5)?, cantidad: f.get(6)?, impedimento: f.get(7)? })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(filas)
+}
+
+/// Pasa lo devuelto y revisado de `Devoluciones` a una ubicación de venta: un traslado, con su salida y su
+/// entrada. Repetir la misma `clave_operacion` no vuelve a mover nada.
+pub fn reingresar(c: &mut Connection, lote_id: i64, hacia_ubicacion_id: i64, cantidad: i64, clave_operacion: &str, usuario_id: i64, ahora: &str) -> Resultado<()> {
+    if cantidad < 1 {
+        return Err(ErrorApp::Validacion("La cantidad debe ser 1 o más".into()));
+    }
+    requerir_texto(clave_operacion, "La clave de la operación")?;
+    let tx = escritura(c)?;
+    let clave_salida = format!("{clave_operacion}:sale");
+    let repetida: i64 = tx.query_row("SELECT count(*) FROM movimiento_stock WHERE clave_operacion = ?", [&clave_salida], |f| f.get(0))?;
+    if repetida > 0 {
+        return Ok(());
+    }
+    let desde: i64 = tx
+        .query_row("SELECT id FROM ubicacion WHERE nombre = ?", [UBICACION_DEVOLUCIONES], |f| f.get(0))
+        .optional()?
+        .ok_or_else(|| ErrorApp::Validacion("No hay nada en Devoluciones".into()))?;
+    let (estado, vencido, frio, libro): (String, i64, i64, i64) = tx
+        .query_row(
+            "SELECT l.estado, coalesce(l.fecha_vencimiento < date(?2, '-4 hours'), 0), p.cadena_frio, cc.requiere_libro
+             FROM lote l JOIN producto p ON p.id = l.producto_id JOIN categoria_control cc ON cc.id = p.categoria_control_id WHERE l.id = ?1",
+            params![lote_id, ahora],
+            |f| Ok((f.get(0)?, f.get(1)?, f.get(2)?, f.get(3)?)),
+        )
+        .optional()?
+        .ok_or_else(|| ErrorApp::NoEncontrado("Lote no encontrado".into()))?;
+    if libro != 0 {
+        return Err(ErrorApp::NoSoportado("Los productos con libro de control se mueven con sus asientos (Fase 4, recetas)".into()));
+    }
+    if estado != "DISPONIBLE" {
+        return Err(ErrorApp::Validacion(format!("El lote está {}: no se reingresa a la venta", estado.to_lowercase())));
+    }
+    if vencido != 0 {
+        return Err(ErrorApp::Validacion("El lote está vencido: solo se puede dar de baja".into()));
+    }
+    if frio != 0 {
+        return Err(ErrorApp::Validacion("Un producto de cadena de frío devuelto no se reingresa: dé de baja".into()));
+    }
+    let destino: Option<(i64, i64)> = tx.query_row("SELECT activo, permite_venta FROM ubicacion WHERE id = ?", [hacia_ubicacion_id], |f| Ok((f.get(0)?, f.get(1)?))).optional()?;
+    if destino != Some((1, 1)) {
+        return Err(ErrorApp::Validacion("El destino debe ser una ubicación activa que permita la venta".into()));
+    }
+    let saldo: i64 = tx
+        .query_row("SELECT cantidad FROM existencia WHERE lote_id = ? AND ubicacion_id = ?", params![lote_id, desde], |f| f.get(0))
+        .optional()?
+        .unwrap_or(0);
+    if cantidad > saldo {
+        return Err(ErrorApp::Validacion(format!("En Devoluciones solo hay {saldo} de ese lote")));
+    }
+    for (ubicacion, delta, clave) in [(desde, -cantidad, clave_salida), (hacia_ubicacion_id, cantidad, format!("{clave_operacion}:entra"))] {
+        tx.execute(
+            "INSERT INTO movimiento_stock(lote_id, ubicacion_id, tipo, cantidad, motivo, referencia_tipo, clave_operacion, usuario_id, fecha_hora)
+             VALUES (?,?,'TRASLADO',?,'Reingreso tras revisar una devolución','REVISION_DEVOLUCION',?,?,?)",
+            params![lote_id, ubicacion, delta, clave, usuario_id, ahora],
+        )?;
+    }
+    auditoria::registrar(
+        &tx,
+        &Evento::nuevo(Some(usuario_id), "DEVOLUCION_REINGRESADA").entidad("lote", lote_id).detalle(json!({ "cantidad": cantidad, "haciaUbicacionId": hacia_ubicacion_id })),
+        ahora,
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod pruebas {
     #![allow(unused_variables)]
@@ -568,5 +669,74 @@ mod pruebas {
         assert_eq!((det.lineas[0].cantidad, det.lineas[0].devuelta, det.devoluciones.len()), (10, 4, 1));
         assert!(!det.con_puntos_o_descuento);
         assert!(detalle_venta(&m.c, 999).is_err());
+    }
+
+    fn devolver_todo(m: &mut Mundo, venta: i64, cantidad: i64, clave: &str) {
+        let d = detalles(m, venta);
+        registrar(&mut m.c, &dev(clave, venta, vec![(d[0], cantidad)]), 1, T2).unwrap();
+    }
+
+    #[test]
+    fn lo_devuelto_se_reingresa_al_mostrador_por_partes_y_sin_repetirse() {
+        let mut m = mundo();
+        let base = m.base;
+        let a = entrada(&mut m, "A", "2027-01-31", 50, "e1");
+        let v = vender(&mut m, "v1", vec![(base, 10)], 1_500);
+        devolver_todo(&mut m, v, 6, "d1");
+        let p = pendientes_de_revision(&m.c, T2).unwrap();
+        assert_eq!((p.len(), p[0].cantidad, p[0].impedimento.clone()), (1, 6, None));
+        assert_eq!(saldo(&m, a), 50 - 10 + 6);
+        let vendible = |m: &Mundo| -> i64 { m.c.query_row("SELECT coalesce(sum(cantidad),0) FROM existencia WHERE ubicacion_id = 1", [], |f| f.get(0)).unwrap() };
+        assert_eq!(vendible(&m), 40);
+        reingresar(&mut m.c, a, 1, 4, "r1", 1, T2).unwrap();
+        assert_eq!(vendible(&m), 44);
+        // El mismo reintento no mueve nada otra vez.
+        reingresar(&mut m.c, a, 1, 4, "r1", 1, T2).unwrap();
+        assert_eq!(vendible(&m), 44);
+        // Quedan 2 por revisar: no se reingresan más de las que hay.
+        assert!(reingresar(&mut m.c, a, 1, 3, "r2", 1, T2).is_err());
+        reingresar(&mut m.c, a, 1, 2, "r3", 1, T2).unwrap();
+        assert!(pendientes_de_revision(&m.c, T2).unwrap().is_empty());
+        assert_eq!(saldo(&m, a), 46);
+        // Los movimientos quedan emparejados (salida y entrada) como traslados.
+        let n: i64 = m.c.query_row("SELECT count(*) FROM movimiento_stock WHERE tipo='TRASLADO'", [], |f| f.get(0)).unwrap();
+        assert_eq!(n, 4);
+    }
+
+    #[test]
+    fn el_reingreso_se_frena_con_lote_vencido_destino_sin_venta_o_cantidad_invalida() {
+        let mut m = mundo();
+        let base = m.base;
+        let a = entrada(&mut m, "A", "2027-01-31", 50, "e1");
+        let v = vender(&mut m, "v1", vec![(base, 10)], 1_500);
+        devolver_todo(&mut m, v, 5, "d1");
+        let dev_id: i64 = m.c.query_row("SELECT id FROM ubicacion WHERE nombre='Devoluciones'", [], |f| f.get(0)).unwrap();
+        assert!(reingresar(&mut m.c, a, dev_id, 1, "x1", 1, T2).is_err()); // destino sin venta
+        assert!(reingresar(&mut m.c, a, 99, 1, "x2", 1, T2).is_err()); // destino inexistente
+        assert!(reingresar(&mut m.c, a, 1, 0, "x3", 1, T2).is_err());
+        assert!(reingresar(&mut m.c, 999, 1, 1, "x4", 1, T2).is_err());
+        // En cuarentena o vencido solo se da de baja.
+        m.c.execute("UPDATE lote SET estado='CUARENTENA' WHERE id=?", [a]).unwrap();
+        assert!(pendientes_de_revision(&m.c, T2).unwrap()[0].impedimento.is_some());
+        assert!(reingresar(&mut m.c, a, 1, 1, "x5", 1, T2).is_err());
+        m.c.execute("UPDATE lote SET estado='DISPONIBLE' WHERE id=?", [a]).unwrap();
+        let tarde = "2027-02-15 15:00:00";
+        assert!(pendientes_de_revision(&m.c, tarde).unwrap()[0].impedimento.as_deref().unwrap().contains("vencido"));
+        assert!(reingresar(&mut m.c, a, 1, 1, "x6", 1, tarde).is_err());
+        let n: i64 = m.c.query_row("SELECT count(*) FROM movimiento_stock WHERE tipo='TRASLADO'", [], |f| f.get(0)).unwrap();
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn lo_devuelto_y_revisado_se_puede_dar_de_baja_desde_devoluciones() {
+        let mut m = mundo();
+        let base = m.base;
+        let a = entrada(&mut m, "A", "2027-01-31", 50, "e1");
+        let v = vender(&mut m, "v1", vec![(base, 10)], 1_500);
+        devolver_todo(&mut m, v, 5, "d1");
+        let dev_id: i64 = m.c.query_row("SELECT id FROM ubicacion WHERE nombre='Devoluciones'", [], |f| f.get(0)).unwrap();
+        let baja = crate::aplicacion::stock::Ajuste { lote_id: a, ubicacion_id: dev_id, tipo: "BAJA_DANO", cantidad: 5, motivo: Some("Envase abierto"), clave_operacion: "b1" };
+        crate::aplicacion::stock::ajustar(&mut m.c, &baja, 1, T2).unwrap();
+        assert!(pendientes_de_revision(&m.c, T2).unwrap().is_empty());
     }
 }
