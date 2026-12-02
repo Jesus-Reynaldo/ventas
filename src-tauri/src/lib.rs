@@ -8,6 +8,14 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::Manager;
 
+/// Sesión abierta en esta PC (una a la vez). Vive solo en memoria; el historial queda en `sesion`.
+pub struct SesionActiva {
+    pub usuario_id: i64,
+    pub sesion_id: i64,
+    pub ultimo: std::time::Instant,
+}
+pub struct Sesiones(pub Mutex<Option<SesionActiva>>);
+
 /// Conexión de la aplicación. Las escrituras se serializan con este candado.
 pub struct Bd(pub Mutex<rusqlite::Connection>);
 
@@ -36,11 +44,27 @@ pub fn run() {
             aplicacion::inicio::sembrar_minimo(&mut conexion, &comandos::ahora_utc())?;
             bd::respaldo::iniciar_diario(rutas.datos.clone(), rutas.respaldos.clone());
             app.manage(Bd(Mutex::new(conexion)));
+            app.manage(Sesiones(Mutex::new(None)));
             app.manage(rutas);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             greet,
+            comandos::estado_inicio,
+            comandos::asistente_inicial,
+            comandos::iniciar_sesion,
+            comandos::cerrar_sesion,
+            comandos::sesion_actual,
+            comandos::cambiar_clave,
+            comandos::listar_usuarios,
+            comandos::listar_roles,
+            comandos::crear_usuario,
+            comandos::cambiar_rol_usuario,
+            comandos::cambiar_estado_usuario,
+            comandos::restablecer_clave_usuario,
+            comandos::leer_config,
+            comandos::guardar_config,
+            comandos::preparacion,
             comandos::respaldar_ahora,
             comandos::turno_actual,
             comandos::abrir_turno,

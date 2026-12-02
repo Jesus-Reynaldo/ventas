@@ -1,9 +1,13 @@
 //! Casos de uso. Cada uno recibe la conexión y el instante `ahora` (UTC, `YYYY-MM-DD HH:MM:SS`)
 //! para poder probarse con fechas fijas, y abre una transacción `BEGIN IMMEDIATE`.
 pub mod catalogo;
+pub mod configuracion;
+pub mod auditoria;
 pub mod caja;
 pub mod consulta;
 pub mod inicio;
+pub mod seguridad;
+pub mod usuarios;
 pub mod venta;
 
 use crate::error::{ErrorApp, Resultado};

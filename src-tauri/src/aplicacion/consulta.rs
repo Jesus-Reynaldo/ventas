@@ -78,8 +78,7 @@ pub fn turno_abierto(c: &Connection, usuario_id: i64) -> Resultado<Option<TurnoA
     .optional()?)
 }
 
-/// Datos de una venta confirmada para imprimir su ticket. El nombre de la farmacia saldrá de la
-/// configuración (Fase 1); mientras tanto se usa un texto fijo.
+/// Datos de una venta confirmada para imprimir su ticket. Nombre, leyenda y ancho salen de `config_farmacia`.
 pub fn datos_ticket(c: &Connection, venta_id: i64) -> Resultado<crate::dominio::ticket::DatosTicket> {
     use crate::dominio::ticket::{DatosTicket, LineaTicket, PagoTicket};
     let (numero, fecha, cajero, total, descuento, sin_factura): (i64, String, String, i64, i64, bool) = c
@@ -103,7 +102,8 @@ pub fn datos_ticket(c: &Connection, venta_id: i64) -> Resultado<crate::dominio::
     let pagos = st
         .query_map([venta_id], |f| Ok(PagoTicket { medio: f.get(0)?, monto_centavos: f.get(1)?, entregado_centavos: f.get(2)? }))?
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(DatosTicket { farmacia: "FARMACIA".into(), sin_factura, numero, fecha_local: fecha, cajero, lineas, descuento_centavos: descuento, total_centavos: total, pagos })
+    let cfg = super::configuracion::leer(c)?;
+    Ok(DatosTicket { farmacia: cfg.nombre_comercial, ancho: crate::dominio::ticket::columnas(cfg.ancho_ticket_mm), leyenda: cfg.leyenda_ticket, sin_factura, numero, fecha_local: fecha, cajero, lineas, descuento_centavos: descuento, total_centavos: total, pagos })
 }
 
 #[cfg(test)]

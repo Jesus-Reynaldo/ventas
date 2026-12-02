@@ -49,6 +49,24 @@ pub enum ErrorApp {
     #[error("La venta no cuadra: {}", .0.join(", "))]
     Descuadre(Vec<String>),
 
+    #[error("Usuario o contraseña incorrectos")]
+    CredencialesInvalidas,
+
+    #[error("Usuario bloqueado por intentos fallidos; intente de nuevo en {minutos} minuto(s)")]
+    UsuarioBloqueado { minutos: i64 },
+
+    #[error("Inicie sesión para continuar")]
+    NoAutenticado,
+
+    #[error("Debe cambiar su contraseña antes de continuar")]
+    ClavePorCambiar,
+
+    #[error("La sesión se cerró por inactividad")]
+    SesionExpirada,
+
+    #[error("No tiene permiso para esta acción ({permiso})")]
+    SinPermiso { permiso: String },
+
     /// La base está ocupada por otra escritura y no se liberó a tiempo.
     #[error("La base de datos está ocupada; intente de nuevo")]
     Ocupada,
@@ -88,6 +106,12 @@ impl ErrorApp {
             Self::StockInsuficiente { .. } => "STOCK_INSUFICIENTE",
             Self::NoSoportado(_) => "NO_SOPORTADO",
             Self::Descuadre(_) => "DESCUADRE",
+            Self::CredencialesInvalidas => "CREDENCIALES_INVALIDAS",
+            Self::UsuarioBloqueado { .. } => "USUARIO_BLOQUEADO",
+            Self::NoAutenticado => "NO_AUTENTICADO",
+            Self::SesionExpirada => "SESION_EXPIRADA",
+            Self::ClavePorCambiar => "CLAVE_POR_CAMBIAR",
+            Self::SinPermiso { .. } => "SIN_PERMISO",
             Self::Ocupada => "BD_OCUPADA",
             Self::Migracion { .. } => "MIGRACION_FALLIDA",
             Self::BaseMasNueva { .. } => "BD_MAS_NUEVA",
@@ -108,6 +132,12 @@ impl ErrorApp {
                 self.to_string()
             }
             Self::Descuadre(_) => "La venta no pasó la verificación de totales; no se registró".into(),
+            Self::CredencialesInvalidas
+            | Self::UsuarioBloqueado { .. }
+            | Self::NoAutenticado
+            | Self::SesionExpirada
+            | Self::ClavePorCambiar
+            | Self::SinPermiso { .. } => self.to_string(),
             Self::Ocupada => self.to_string(),
             Self::Migracion { .. } | Self::BaseMasNueva { .. } => self.to_string(),
             Self::Archivo(_) => "No se pudo leer o escribir un archivo".into(),

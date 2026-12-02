@@ -95,14 +95,28 @@ fn es_respaldo(nombre: &str) -> bool {
         && b.iter().enumerate().all(|(i, c)| if i == 4 || i == 7 { *c == b'-' } else { c.is_ascii_digit() })
 }
 
+/// Carpeta y cantidad de respaldos a conservar según `config_farmacia`; sin carpeta configurada
+/// se usa `defecto` (una subcarpeta de los datos de la aplicación).
+pub fn destino(c: &Connection, defecto: &Path) -> (PathBuf, usize) {
+    let fila: Option<(Option<String>, i64)> = c
+        .query_row("SELECT ruta_respaldos, respaldos_conservar FROM config_farmacia WHERE id = 1", [], |f| Ok((f.get(0)?, f.get(1)?)))
+        .ok();
+    match fila {
+        Some((ruta, n)) => (ruta.filter(|r| !r.trim().is_empty()).map_or_else(|| defecto.to_path_buf(), PathBuf::from), n.max(7) as usize),
+        None => (defecto.to_path_buf(), CONSERVAR),
+    }
+}
+
 /// Hilo que revisa cada 30 minutos si falta el respaldo del día y lo crea. Usa su propia conexión,
 /// así no compite con la conexión de la aplicación. Los errores se registran en `stderr` y se
 /// reintentan en la siguiente revisión.
-pub fn iniciar_diario(ruta_bd: PathBuf, dir: PathBuf) {
+pub fn iniciar_diario(ruta_bd: PathBuf, dir_defecto: PathBuf) {
     std::thread::spawn(move || {
         loop {
-            let resultado = crate::bd::abrir_existente(&ruta_bd)
-                .and_then(|c| respaldar_si_falta(&c, &dir, &fecha_hoy(), CONSERVAR));
+            let resultado = crate::bd::abrir_existente(&ruta_bd).and_then(|c| {
+                let (dir, conservar) = destino(&c, &dir_defecto);
+                respaldar_si_falta(&c, &dir, &fecha_hoy(), conservar)
+            });
             match resultado {
                 Ok(Some(ruta)) => eprintln!("respaldo creado: {}", ruta.display()),
                 Ok(None) => {}
@@ -159,6 +173,15 @@ mod pruebas {
             ["notas.txt", "ventas-2026-11-03.db", "ventas-2026-11-04.db", "ventas-2026-11-05.db"]
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn el_destino_sale_de_la_configuracion() {
+        let c = crate::bd::en_memoria().unwrap();
+        let defecto = std::path::Path::new("/datos/respaldos");
+        assert_eq!(destino(&c, defecto), (defecto.to_path_buf(), 30));
+        c.execute("UPDATE config_farmacia SET ruta_respaldos='/mnt/usb/respaldos', respaldos_conservar=10", []).unwrap();
+        assert_eq!(destino(&c, defecto), (PathBuf::from("/mnt/usb/respaldos"), 10));
     }
 
     #[test]

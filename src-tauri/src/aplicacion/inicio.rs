@@ -1,11 +1,11 @@
-//! Datos mínimos para poder operar una instalación nueva. Es provisional: la Fase 1 los reemplaza
-//! por la configuración de la farmacia, los usuarios con sesión y las ubicaciones reales.
+//! Datos mínimos de una instalación nueva: un usuario administrador SIN contraseña (la fija el asistente
+//! de primer arranque), el mostrador, una caja y el modo `SIN_FACTURA`. Las ubicaciones y cajas reales
+//! se configuran después.
 
 use crate::error::Resultado;
 use rusqlite::Connection;
 
-/// Usuario y punto de venta que usa la aplicación hasta que exista el inicio de sesión (Fase 1).
-pub const USUARIO_PROVISIONAL: i64 = 1;
+/// La instalación es de una sola caja: todas las ventas van a este punto de venta.
 pub const PUNTO_VENTA_PROVISIONAL: i64 = 1;
 /// Ubicación donde se registran las entradas desde la pantalla de productos.
 pub const UBICACION_MOSTRADOR: i64 = 1;
@@ -16,7 +16,7 @@ pub fn sembrar_minimo(c: &mut Connection, ahora: &str) -> Resultado<()> {
     let hay: i64 = tx.query_row("SELECT (SELECT count(*) FROM usuario) + (SELECT count(*) FROM punto_venta)", [], |f| f.get(0))?;
     if hay == 0 {
         tx.execute_batch(
-            "INSERT INTO usuario(id,nombre) VALUES (1,'Administrador');
+            "INSERT INTO usuario(id,nombre,rol) VALUES (1,'Administrador','ADMINISTRADOR');
              INSERT INTO ubicacion(id,nombre,permite_venta) VALUES (1,'Mostrador',1);
              INSERT INTO punto_venta(id,nombre) VALUES (1,'Caja 1');",
         )?;
@@ -40,6 +40,6 @@ mod pruebas {
         sembrar_minimo(&mut c, "2026-12-02 00:00:00").unwrap();
         let n: i64 = c.query_row("SELECT count(*) FROM config_fiscal", [], |f| f.get(0)).unwrap();
         assert_eq!(n, 1);
-        crate::aplicacion::caja::abrir_turno(&mut c, PUNTO_VENTA_PROVISIONAL, USUARIO_PROVISIONAL, 0, "2026-12-02 12:00:00").unwrap();
+        crate::aplicacion::caja::abrir_turno(&mut c, PUNTO_VENTA_PROVISIONAL, 1, 0, "2026-12-02 12:00:00").unwrap();
     }
 }
