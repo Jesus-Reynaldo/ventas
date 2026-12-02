@@ -6,6 +6,20 @@ export interface ErrorApp {
   mensaje: string;
 }
 
+/** Evento que se emite cuando el backend dice que ya no hay sesión (inactividad o cierre); App vuelve al acceso. */
+export const SESION_PERDIDA = "ventas:sesion-perdida";
+
+/** Todas las llamadas al backend pasan por aquí para detectar la sesión perdida en un solo lugar. */
+async function llamar<T>(comando: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(comando, args);
+  } catch (e) {
+    const codigo = (e as Partial<ErrorApp> | null)?.codigo;
+    if (codigo === "SESION_EXPIRADA" || codigo === "NO_AUTENTICADO") window.dispatchEvent(new Event(SESION_PERDIDA));
+    throw e;
+  }
+}
+
 export function mensajeDeError(e: unknown): string {
   if (e && typeof e === "object" && "mensaje" in e) return String((e as ErrorApp).mensaje);
   if (!("__TAURI_INTERNALS__" in window)) {
@@ -148,37 +162,37 @@ export interface Problema {
 }
 
 export const api = {
-  leerConfig: () => invoke<ConfigFarmacia>("leer_config"),
-  guardarConfig: (config: ConfigFarmacia) => invoke<void>("guardar_config", { config }),
-  preparacion: () => invoke<Problema[]>("preparacion"),
-  respaldarAhora: () => invoke<string | null>("respaldar_ahora"),
-  listarUsuarios: () => invoke<FilaUsuario[]>("listar_usuarios"),
-  listarRoles: () => invoke<FilaRol[]>("listar_roles"),
-  crearUsuario: (usuario: UsuarioNuevo) => invoke<number>("crear_usuario", { usuario }),
-  cambiarRolUsuario: (id: number, rol: string, matricula?: string) => invoke<void>("cambiar_rol_usuario", { id, rol, matricula }),
-  cambiarEstadoUsuario: (id: number, activo: boolean) => invoke<void>("cambiar_estado_usuario", { id, activo }),
-  restablecerClaveUsuario: (id: number, temporal: string) => invoke<void>("restablecer_clave_usuario", { id, temporal }),
-  estadoInicio: () => invoke<EstadoInicio>("estado_inicio"),
-  asistenteInicial: (datos: DatosAsistente) => invoke<UsuarioSesion>("asistente_inicial", { datos }),
-  iniciarSesion: (login: string, clave: string) => invoke<UsuarioSesion>("iniciar_sesion", { login, clave }),
-  cerrarSesion: () => invoke<void>("cerrar_sesion"),
-  cambiarClave: (actual: string, nueva: string) => invoke<UsuarioSesion>("cambiar_clave", { actual, nueva }),
-  resumenTurno: () => invoke<ResumenTurno | null>("resumen_turno_actual"),
+  leerConfig: () => llamar<ConfigFarmacia>("leer_config"),
+  guardarConfig: (config: ConfigFarmacia) => llamar<void>("guardar_config", { config }),
+  preparacion: () => llamar<Problema[]>("preparacion"),
+  respaldarAhora: () => llamar<string | null>("respaldar_ahora"),
+  listarUsuarios: () => llamar<FilaUsuario[]>("listar_usuarios"),
+  listarRoles: () => llamar<FilaRol[]>("listar_roles"),
+  crearUsuario: (usuario: UsuarioNuevo) => llamar<number>("crear_usuario", { usuario }),
+  cambiarRolUsuario: (id: number, rol: string, matricula?: string) => llamar<void>("cambiar_rol_usuario", { id, rol, matricula }),
+  cambiarEstadoUsuario: (id: number, activo: boolean) => llamar<void>("cambiar_estado_usuario", { id, activo }),
+  restablecerClaveUsuario: (id: number, temporal: string) => llamar<void>("restablecer_clave_usuario", { id, temporal }),
+  estadoInicio: () => llamar<EstadoInicio>("estado_inicio"),
+  asistenteInicial: (datos: DatosAsistente) => llamar<UsuarioSesion>("asistente_inicial", { datos }),
+  iniciarSesion: (login: string, clave: string) => llamar<UsuarioSesion>("iniciar_sesion", { login, clave }),
+  cerrarSesion: () => llamar<void>("cerrar_sesion"),
+  cambiarClave: (actual: string, nueva: string) => llamar<UsuarioSesion>("cambiar_clave", { actual, nueva }),
+  resumenTurno: () => llamar<ResumenTurno | null>("resumen_turno_actual"),
   registrarMovimientoCaja: (tipo: "INGRESO" | "RETIRO" | "GASTO", montoCentavos: number, motivo: string) =>
-    invoke<void>("registrar_movimiento_caja", { tipo, montoCentavos, motivo }),
+    llamar<void>("registrar_movimiento_caja", { tipo, montoCentavos, motivo }),
   cerrarTurno: (contadoCentavos: number, observacion?: string) =>
-    invoke<CierreTurno>("cerrar_turno", { contadoCentavos, observacion }),
-  ticketVenta: (ventaId: number) => invoke<string>("ticket_venta", { ventaId }),
-  turnoActual: () => invoke<Turno | null>("turno_actual"),
-  abrirTurno: (aperturaCentavos: number) => invoke<number>("abrir_turno", { aperturaCentavos }),
-  buscarProductos: (texto: string) => invoke<ItemBusqueda[]>("buscar_productos", { texto }),
-  mediosDePago: () => invoke<MedioPago[]>("medios_de_pago"),
-  crearProducto: (producto: ProductoNuevo) => invoke<number>("crear_producto", { producto }),
+    llamar<CierreTurno>("cerrar_turno", { contadoCentavos, observacion }),
+  ticketVenta: (ventaId: number) => llamar<string>("ticket_venta", { ventaId }),
+  turnoActual: () => llamar<Turno | null>("turno_actual"),
+  abrirTurno: (aperturaCentavos: number) => llamar<number>("abrir_turno", { aperturaCentavos }),
+  buscarProductos: (texto: string) => llamar<ItemBusqueda[]>("buscar_productos", { texto }),
+  mediosDePago: () => llamar<MedioPago[]>("medios_de_pago"),
+  crearProducto: (producto: ProductoNuevo) => llamar<number>("crear_producto", { producto }),
   confirmarVenta: (venta: {
     claveOperacion: string;
     lineas: { presentacionId: number; cantidad: number }[];
     pagos: { medioPagoId: number; montoCentavos: number; entregadoCentavos: number; referencia?: string }[];
-  }) => invoke<VentaOk>("confirmar_venta", { venta }),
+  }) => llamar<VentaOk>("confirmar_venta", { venta }),
 };
 
 /** Dinero: siempre enteros de centavos; solo se formatea al mostrar. */

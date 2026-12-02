@@ -5,7 +5,7 @@ import Configuracion from "./Configuracion";
 import Productos from "./Productos";
 import Usuarios from "./Usuarios";
 import Venta from "./Venta";
-import { api, mensajeDeError, type EstadoInicio, type UsuarioSesion } from "./api";
+import { api, mensajeDeError, SESION_PERDIDA, type EstadoInicio, type UsuarioSesion } from "./api";
 import "./App.css";
 
 type Vista = "venta" | "caja" | "productos" | "usuarios" | "configuracion";
@@ -39,14 +39,10 @@ export default function App() {
 
   // Un comando que responde "sesión expirada" o "no autenticado" devuelve a la pantalla de acceso.
   useEffect(() => {
-    if (!usuario) return;
-    const alRechazar = (ev: PromiseRejectionEvent) => {
-      const codigo = (ev.reason as { codigo?: string } | undefined)?.codigo;
-      if (codigo === "SESION_EXPIRADA" || codigo === "NO_AUTENTICADO") { setUsuario(null); cargar(); }
-    };
-    window.addEventListener("unhandledrejection", alRechazar);
-    return () => window.removeEventListener("unhandledrejection", alRechazar);
-  }, [usuario, cargar]);
+    const alPerder = () => { setUsuario(null); cargar(); };
+    window.addEventListener(SESION_PERDIDA, alPerder);
+    return () => window.removeEventListener(SESION_PERDIDA, alPerder);
+  }, [cargar]);
 
   if (error) return <main className="container"><p className="error">{error}</p><button onClick={cargar}>Reintentar</button></main>;
   if (!inicio) return <main className="container"><p className="vacio">Cargando…</p></main>;
