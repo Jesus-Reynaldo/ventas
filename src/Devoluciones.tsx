@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, bs, mensajeDeError, type DetalleVenta, type FilaVentaDia, type MedioPago, type UsuarioSesion } from "./api";
+import { api, bs, mensajeDeError, type DetalleVenta, type FilaUbicacion, type FilaVentaDia, type MedioPago, type PendienteRevision, type UsuarioSesion } from "./api";
 
 function hoyLocal(): string {
   const d = new Date();
@@ -13,6 +13,7 @@ function hora(utc: string): string {
 
 export default function Devoluciones({ yo }: { yo: UsuarioSesion }) {
   const puedeAnular = yo.permisos.includes("venta.anular");
+  const puedeRevisar = yo.permisos.includes("stock.ajustar");
   const [fecha, setFecha] = useState(hoyLocal());
   const [ventas, setVentas] = useState<FilaVentaDia[]>([]);
   const [medios, setMedios] = useState<MedioPago[]>([]);
@@ -48,6 +49,7 @@ export default function Devoluciones({ yo }: { yo: UsuarioSesion }) {
             ))}
           </ul>
         )}
+        {puedeRevisar && <PorRevisar />}
       </section>
       {elegida === null
         ? <section className="panel"><p className="vacio">Elija una venta para devolver o anular.</p></section>
@@ -155,5 +157,63 @@ function Operacion({ ventaId, medios, puedeAnular, alTerminar }: { ventaId: numb
       )}
       {(anulada || d.conPuntosODescuento) && error && <p className="error">{error}</p>}
     </form>
+  );
+}
+
+/** Lo devuelto que espera en la ubicación Devoluciones: se reingresa a una ubicación de venta o se da de baja. */
+function PorRevisar() {
+  const [filas, setFilas] = useState<PendienteRevision[]>([]);
+  const [ubicaciones, setUbicaciones] = useState<FilaUbicacion[]>([]);
+  const [error, setError] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [motivos, setMotivos] = useState<Record<string, string>>({});
+  const cargar = useCallback(() => { api.pendientesDevolucion().then(setFilas).catch((e) => setError(mensajeDeError(e))); }, []);
+  useEffect(cargar, [cargar]);
+  useEffect(() => { api.listarUbicaciones().then(setUbicaciones).catch(() => {}); }, []);
+  const destino = ubicaciones.find((u) => u.permiteVenta);
+
+  async function accion(f: PendienteRevision, que: "reingresar" | "baja") {
+    setError(""); setAviso("");
+    const clave = crypto.randomUUID();
+    try {
+      if (que === "reingresar") {
+        if (!destino) return setError("No hay una ubicación de venta");
+        await api.reingresarDevolucion(f.loteId, destino.id, f.cantidad, clave);
+        setAviso(`${f.producto}: ${f.cantidad} vuelven a ${destino.nombre}`);
+      } else {
+        const motivo = (motivos[`${f.loteId}`] ?? "").trim();
+        if (!motivo) return setError("Escriba el motivo de la baja");
+        await api.ajustarStock({ loteId: f.loteId, ubicacionId: f.ubicacionId, tipo: "BAJA_DANO", cantidad: f.cantidad, motivo, claveOperacion: clave });
+        setAviso(`${f.producto}: baja de ${f.cantidad} ${f.unidadBase}`);
+      }
+      cargar();
+    } catch (e) { setError(mensajeDeError(e)); }
+  }
+
+  return (
+    <>
+      <h3>Por revisar (devuelto)</h3>
+      {error && <p className="error">{error}</p>}
+      {aviso && <p className="exito">{aviso}</p>}
+      {filas.length === 0 ? <p className="vacio">Nada espera revisión.</p> : (
+        <table>
+          <tbody>
+            {filas.map((f) => (
+              <tr key={`${f.loteId}`}>
+                <td>
+                  {f.producto}<br />
+                  <small>Lote {f.lote}{f.vencimiento && ` · vence ${f.vencimiento}`} · {f.cantidad} {f.unidadBase}{f.impedimento && <><br />{f.impedimento}</>}</small>
+                </td>
+                <td>
+                  <button disabled={!!f.impedimento || !destino} onClick={() => void accion(f, "reingresar")}>Reingresar{destino ? ` a ${destino.nombre}` : ""}</button>
+                  <input value={motivos[`${f.loteId}`] ?? ""} placeholder="Motivo de la baja" onChange={(e) => setMotivos({ ...motivos, [`${f.loteId}`]: e.target.value })} />
+                  <button onClick={() => void accion(f, "baja")}>Dar de baja</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
   );
 }

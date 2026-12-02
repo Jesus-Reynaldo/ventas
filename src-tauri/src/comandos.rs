@@ -882,3 +882,15 @@ pub fn registrar_devolucion(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, d
 pub fn anular_venta(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, devolucion: DevolucionDto) -> Resultado<devoluciones::DevolucionRegistrada> {
     registrar_devolucion_como(&bd, &ses, "venta.anular", "ANULACION", devolucion)
 }
+
+/// Lo devuelto que espera revisión en la ubicación Devoluciones.
+#[tauri::command]
+pub fn pendientes_devolucion(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>) -> Resultado<Vec<devoluciones::PendienteRevision>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ajustar"), |c, _, ahora| devoluciones::pendientes_de_revision(c, ahora))
+}
+
+/// Pasa lo devuelto y revisado de Devoluciones a una ubicación de venta.
+#[tauri::command]
+pub fn reingresar_devolucion(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, lote_id: i64, hacia_ubicacion_id: i64, cantidad: i64, clave_operacion: String) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ajustar"), |c, u, ahora| devoluciones::reingresar(c, lote_id, hacia_ubicacion_id, cantidad, &clave_operacion, u.id, ahora))
+}
