@@ -412,8 +412,9 @@ function Proveedores() {
     const datos = { nombre: f.nombre.trim(), nit: f.nit.trim() || undefined, telefono: f.telefono.trim() || undefined, email: f.email.trim() || undefined };
     try {
       if (editando) await api.editarProveedor(editando.proveedorId, datos); else await api.crearProveedor(datos);
-      setAviso(editando ? "Proveedor guardado" : "Proveedor creado");
+      const texto = editando ? "Proveedor guardado" : "Proveedor creado";
       editar(null);
+      setAviso(texto);
       cargar();
     } catch (err) { setError(mensajeDeError(err)); }
   }
