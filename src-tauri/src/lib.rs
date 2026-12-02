@@ -1,4 +1,6 @@
+mod aplicacion;
 mod bd;
+mod dominio;
 mod error;
 
 use error::ErrorApp;

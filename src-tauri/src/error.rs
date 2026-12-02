@@ -30,6 +30,25 @@ pub enum ErrorApp {
     #[error("Referencia inválida: {detalle}")]
     Referencia { detalle: String },
 
+    /// La entrada del usuario no es válida (cantidad cero, lista vacía, pagos que no cubren, etc.).
+    #[error("{0}")]
+    Validacion(String),
+
+    #[error("No se encontró: {0}")]
+    NoEncontrado(String),
+
+    /// No alcanza el stock vendible de `producto`; faltan `faltan` unidades base.
+    #[error("Stock insuficiente de {producto}: faltan {faltan} unidades")]
+    StockInsuficiente { producto: String, faltan: i64 },
+
+    /// Caso que el diseño prevé pero que todavía no está programado (por ejemplo, recetas).
+    #[error("{0}")]
+    NoSoportado(String),
+
+    /// `v_venta_descuadre` devolvió filas: la transacción se deshizo.
+    #[error("La venta no cuadra: {}", .0.join(", "))]
+    Descuadre(Vec<String>),
+
     /// La base está ocupada por otra escritura y no se liberó a tiempo.
     #[error("La base de datos está ocupada; intente de nuevo")]
     Ocupada,
@@ -64,6 +83,11 @@ impl ErrorApp {
             Self::DatoInvalido { .. } => "DATO_INVALIDO",
             Self::Duplicado { .. } => "DUPLICADO",
             Self::Referencia { .. } => "REFERENCIA_INVALIDA",
+            Self::Validacion(_) => "VALIDACION",
+            Self::NoEncontrado(_) => "NO_ENCONTRADO",
+            Self::StockInsuficiente { .. } => "STOCK_INSUFICIENTE",
+            Self::NoSoportado(_) => "NO_SOPORTADO",
+            Self::Descuadre(_) => "DESCUADRE",
             Self::Ocupada => "BD_OCUPADA",
             Self::Migracion { .. } => "MIGRACION_FALLIDA",
             Self::BaseMasNueva { .. } => "BD_MAS_NUEVA",
@@ -80,6 +104,10 @@ impl ErrorApp {
             Self::DatoInvalido { .. } => "Algún dato no cumple las reglas permitidas".into(),
             Self::Duplicado { .. } => "Ya existe un registro con esos datos".into(),
             Self::Referencia { .. } => "El registro se relaciona con otro que no existe o está en uso".into(),
+            Self::Validacion(_) | Self::NoEncontrado(_) | Self::StockInsuficiente { .. } | Self::NoSoportado(_) => {
+                self.to_string()
+            }
+            Self::Descuadre(_) => "La venta no pasó la verificación de totales; no se registró".into(),
             Self::Ocupada => self.to_string(),
             Self::Migracion { .. } | Self::BaseMasNueva { .. } => self.to_string(),
             Self::Archivo(_) => "No se pudo leer o escribir un archivo".into(),
