@@ -19,6 +19,7 @@ export default function Venta() {
   const [error, setError] = useState("");
   const [ok, setOk] = useState<VentaOk | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const [ticket, setTicket] = useState<string | null>(null);
   // La clave identifica este intento de venta: si se reintenta, el backend no la duplica.
   const clave = useRef(crypto.randomUUID());
   const buscador = useRef<HTMLInputElement>(null);
@@ -154,6 +155,14 @@ export default function Venta() {
             Venta N.º {ok.numero} por {bs(ok.totalCentavos)}{ok.vueltoCentavos > 0 && ` · Vuelto ${bs(ok.vueltoCentavos)}`}
             {ok.repetida && " (ya estaba registrada)"}
           </p>
+        )}
+        {ok && <button onClick={() => api.ticketVenta(ok.ventaId).then(setTicket).catch((e) => setError(mensajeDeError(e)))}>Ver ticket</button>}
+        {ticket && (
+          <div className="ticket-modal">
+            <pre id="ticket">{ticket}</pre>
+            <button onClick={() => window.print()}>Imprimir (80 mm)</button>
+            <button onClick={() => setTicket(null)}>Cerrar</button>
+          </div>
         )}
       </section>
     </div>

@@ -78,6 +78,61 @@ pub fn turno_abierto(c: &Connection, usuario_id: i64) -> Resultado<Option<TurnoA
     .optional()?)
 }
 
+/// Datos de una venta confirmada para imprimir su ticket. El nombre de la farmacia saldrá de la
+/// configuración (Fase 1); mientras tanto se usa un texto fijo.
+pub fn datos_ticket(c: &Connection, venta_id: i64) -> Resultado<crate::dominio::ticket::DatosTicket> {
+    use crate::dominio::ticket::{DatosTicket, LineaTicket, PagoTicket};
+    let (numero, fecha, cajero, total, descuento, sin_factura): (i64, String, String, i64, i64, bool) = c
+        .query_row(
+            "SELECT v.numero, datetime(v.fecha_hora, '-4 hours'), u.nombre, v.total_centavos,
+                    v.descuento_lineas_centavos + v.descuento_adicional_centavos,
+                    EXISTS (SELECT 1 FROM venta_sin_factura s WHERE s.venta_id = v.id)
+             FROM venta v JOIN usuario u ON u.id = v.usuario_id WHERE v.id = ?",
+            [venta_id],
+            |f| Ok((f.get(0)?, f.get(1)?, f.get(2)?, f.get(3)?, f.get(4)?, f.get(5)?)),
+        )
+        .optional()?
+        .ok_or_else(|| crate::error::ErrorApp::NoEncontrado(format!("venta {venta_id}")))?;
+    let mut st = c.prepare("SELECT descripcion, cantidad, precio_unitario_centavos, neto_centavos FROM venta_detalle WHERE venta_id = ? ORDER BY linea")?;
+    let lineas = st
+        .query_map([venta_id], |f| Ok(LineaTicket { descripcion: f.get(0)?, cantidad: f.get(1)?, precio_centavos: f.get(2)?, neto_centavos: f.get(3)? }))?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut st = c.prepare(
+        "SELECT m.nombre, p.monto_centavos, p.entregado_centavos FROM pago p JOIN medio_pago m ON m.id = p.medio_pago_id WHERE p.venta_id = ? ORDER BY p.id",
+    )?;
+    let pagos = st
+        .query_map([venta_id], |f| Ok(PagoTicket { medio: f.get(0)?, monto_centavos: f.get(1)?, entregado_centavos: f.get(2)? }))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(DatosTicket { farmacia: "FARMACIA".into(), sin_factura, numero, fecha_local: fecha, cajero, lineas, descuento_centavos: descuento, total_centavos: total, pagos })
+}
+
+#[cfg(test)]
+mod pruebas_ticket {
+    use super::*;
+    use crate::aplicacion::{caja, catalogo, inicio, venta};
+
+    #[test]
+    fn el_ticket_sale_de_la_venta_guardada_con_hora_local() {
+        let mut c = crate::bd::en_memoria().unwrap();
+        inicio::sembrar_minimo(&mut c, "2026-01-01 00:00:00").unwrap();
+        let t = caja::abrir_turno(&mut c, 1, 1, 0, "2026-12-01 13:00:00").unwrap();
+        let p = catalogo::crear_producto(&mut c, &catalogo::NuevoProducto { codigo_interno: "X", nombre_comercial: "Alcohol", tipo: "OTRO",
+            categoria: "LIBRE", es_antimicrobiano: false, unidad_base: "frasco", precio_base_centavos: 850 }, 1, "2026-01-01 00:00:00").unwrap();
+        catalogo::registrar_entrada(&mut c, &catalogo::EntradaStock { producto_id: p.producto_id, numero_lote: "L", vencimiento: Some("2027-01-01"),
+            ubicacion_id: 1, cantidad_base: 5, tipo: "COMPRA", clave_operacion: "e" }, 1, "2026-12-01 13:00:00").unwrap();
+        let r = venta::confirmar_venta(&mut c, &venta::NuevaVenta { clave_operacion: "v".into(), punto_venta_id: 1, turno_id: t, usuario_id: 1,
+            lineas: vec![venta::LineaVenta { presentacion_id: p.presentacion_base_id, cantidad: 2 }],
+            pagos: vec![venta::PagoVenta { medio_pago_id: 1, monto_centavos: 1700, entregado_centavos: 2000, referencia: None }] },
+            "2026-12-01 14:30:00").unwrap();
+        let d = datos_ticket(&c, r.venta_id).unwrap();
+        assert_eq!(d.fecha_local, "2026-12-01 10:30:00");
+        assert!(d.sin_factura);
+        let texto = crate::dominio::ticket::renderizar(&d);
+        assert!(texto.contains("Alcohol frasco") && texto.contains("17.00") && texto.contains("3.00"), "{texto}");
+        assert_eq!(datos_ticket(&c, 999).unwrap_err().codigo(), "NO_ENCONTRADO");
+    }
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;

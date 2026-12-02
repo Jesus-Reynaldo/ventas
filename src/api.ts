@@ -55,7 +55,28 @@ export interface ProductoNuevo {
   claveOperacion: string;
 }
 
+export interface ResumenTurno {
+  turnoId: number;
+  aperturaCentavos: number;
+  ventas: number;
+  totalVentasCentavos: number;
+  porMedio: { medio: string; cobradoCentavos: number }[];
+  esperadoEfectivoCentavos: number;
+}
+
+export interface CierreTurno {
+  esperadoCentavos: number;
+  contadoCentavos: number;
+  diferenciaCentavos: number;
+}
+
 export const api = {
+  resumenTurno: () => invoke<ResumenTurno | null>("resumen_turno_actual"),
+  registrarMovimientoCaja: (tipo: "INGRESO" | "RETIRO" | "GASTO", montoCentavos: number, motivo: string) =>
+    invoke<void>("registrar_movimiento_caja", { tipo, montoCentavos, motivo }),
+  cerrarTurno: (contadoCentavos: number, observacion?: string) =>
+    invoke<CierreTurno>("cerrar_turno", { contadoCentavos, observacion }),
+  ticketVenta: (ventaId: number) => invoke<string>("ticket_venta", { ventaId }),
   turnoActual: () => invoke<Turno | null>("turno_actual"),
   abrirTurno: (aperturaCentavos: number) => invoke<number>("abrir_turno", { aperturaCentavos }),
   buscarProductos: (texto: string) => invoke<ItemBusqueda[]>("buscar_productos", { texto }),

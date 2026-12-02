@@ -178,3 +178,33 @@ pub fn confirmar_venta(bd: tauri::State<Bd>, venta: VentaDto) -> Resultado<Venta
         Ok(VentaOk { venta_id: r.venta_id, numero: r.numero, total_centavos: r.total_centavos, vuelto_centavos: r.vuelto_centavos, repetida: r.repetida })
     })
 }
+
+#[tauri::command]
+pub fn resumen_turno_actual(bd: tauri::State<Bd>) -> Resultado<Option<caja::ResumenTurno>> {
+    con(&bd, |c| match consulta::turno_abierto(c, USUARIO_PROVISIONAL)? {
+        Some(t) => Ok(Some(caja::resumen_turno(c, t.id)?)),
+        None => Ok(None),
+    })
+}
+
+#[tauri::command]
+pub fn registrar_movimiento_caja(bd: tauri::State<Bd>, tipo: String, monto_centavos: i64, motivo: String) -> Resultado<()> {
+    con(&bd, |c| {
+        let t = consulta::turno_abierto(c, USUARIO_PROVISIONAL)?.ok_or_else(|| ErrorApp::Validacion("No hay un turno abierto".into()))?;
+        caja::registrar_movimiento(c, t.id, &tipo, monto_centavos, &motivo, USUARIO_PROVISIONAL, &ahora_utc())
+    })
+}
+
+#[tauri::command]
+pub fn cerrar_turno(bd: tauri::State<Bd>, contado_centavos: i64, observacion: Option<String>) -> Resultado<caja::CierreTurno> {
+    con(&bd, |c| {
+        let t = consulta::turno_abierto(c, USUARIO_PROVISIONAL)?.ok_or_else(|| ErrorApp::Validacion("No hay un turno abierto".into()))?;
+        caja::cerrar_turno(c, t.id, USUARIO_PROVISIONAL, contado_centavos, observacion.as_deref(), &ahora_utc())
+    })
+}
+
+/// Texto del ticket de 80 mm de una venta ya confirmada.
+#[tauri::command]
+pub fn ticket_venta(bd: tauri::State<Bd>, venta_id: i64) -> Resultado<String> {
+    con(&bd, |c| Ok(crate::dominio::ticket::renderizar(&consulta::datos_ticket(c, venta_id)?)))
+}

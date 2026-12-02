@@ -24,3 +24,11 @@ td.num { text-align: right; }
 .vacio { opacity: .6; }
 .error { color: #c0392b; margin: 0; }
 .exito { color: #1e8449; margin: 0; }
+.ticket-modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
+.ticket-modal pre { background: #fff; color: #000; padding: 8px; margin: 0; font: 12px/1.25 monospace; max-height: 70vh; overflow: auto; }
+@media print {
+  @page { size: 80mm auto; margin: 0; }
+  body * { visibility: hidden; }
+  #ticket, #ticket * { visibility: visible; }
+  #ticket { position: absolute; left: 0; top: 0; width: 80mm; padding: 2mm; font: 10pt/1.2 monospace; }
+}
