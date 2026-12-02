@@ -131,7 +131,7 @@ impl ErrorApp {
             Self::Validacion(_) | Self::NoEncontrado(_) | Self::StockInsuficiente { .. } | Self::NoSoportado(_) => {
                 self.to_string()
             }
-            Self::Descuadre(_) => "La venta no pasó la verificación de totales; no se registró".into(),
+            Self::Descuadre(_) => "La operación no pasó la verificación de totales; no se registró".into(),
             Self::CredencialesInvalidas
             | Self::UsuarioBloqueado { .. }
             | Self::NoAutenticado

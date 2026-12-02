@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Acceso, { CambiarClave } from "./Acceso";
 import Caja from "./Caja";
+import Compras from "./Compras";
 import Configuracion from "./Configuracion";
 import Existencias from "./Existencias";
 import Productos from "./Productos";
@@ -9,13 +10,14 @@ import Venta from "./Venta";
 import { api, mensajeDeError, SESION_PERDIDA, type EstadoInicio, type UsuarioSesion } from "./api";
 import "./App.css";
 
-type Vista = "venta" | "caja" | "productos" | "existencias" | "usuarios" | "configuracion";
+type Vista = "venta" | "caja" | "productos" | "existencias" | "compras" | "usuarios" | "configuracion";
 
 const PESTANAS: { vista: Vista; texto: string; permiso: string }[] = [
   { vista: "venta", texto: "Venta", permiso: "venta.vender" },
   { vista: "caja", texto: "Caja", permiso: "caja.turno_propio" },
   { vista: "productos", texto: "Productos", permiso: "catalogo.ver" },
   { vista: "existencias", texto: "Existencias", permiso: "stock.ver" },
+  { vista: "compras", texto: "Compras", permiso: "compras.registrar" },
   { vista: "usuarios", texto: "Usuarios", permiso: "usuarios.gestionar" },
   { vista: "configuracion", texto: "Configuración", permiso: "config.editar" },
 ];
@@ -73,6 +75,7 @@ export default function App() {
         : actual.vista === "caja" ? <Caja />
         : actual.vista === "productos" ? <Productos yo={usuario} />
         : actual.vista === "existencias" ? <Existencias yo={usuario} />
+        : actual.vista === "compras" ? <Compras yo={usuario} />
         : actual.vista === "usuarios" ? <Usuarios yo={usuario} />
         : <Configuracion yo={usuario} />}
     </main>

@@ -4,6 +4,7 @@ pub mod catalogo;
 pub mod configuracion;
 pub mod auditoria;
 pub mod caja;
+pub mod compras;
 pub mod consulta;
 pub mod inicio;
 pub mod productos;

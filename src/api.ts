@@ -219,7 +219,95 @@ export interface FilaPresentacion {
   codigos: string[];
 }
 
+export interface FilaProveedor {
+  proveedorId: number;
+  nombre: string;
+  nit: string | null;
+  telefono: string | null;
+  email: string | null;
+  activo: boolean;
+}
+
+export interface FilaCompra {
+  compraId: number;
+  proveedorId: number;
+  proveedor: string;
+  docTipo: "FACTURA" | "NOTA_ENTREGA" | "OTRO";
+  docNumero: string;
+  docAutorizacion: string | null;
+  docFecha: string;
+  totalCentavos: number;
+  condicion: "CONTADO" | "CREDITO";
+  pagarHasta: string | null;
+  estado: "BORRADOR" | "CONFIRMADA" | "CANCELADA";
+  observacion: string | null;
+  confirmadoEn: string | null;
+}
+
+export interface LoteDeLinea {
+  numero: string;
+  vencimiento: string | null;
+  ubicacion: string;
+  cantidadBase: number;
+  costoCentavos: number;
+}
+
+export interface LineaCompra {
+  linea: number;
+  productoId: number;
+  producto: string;
+  unidadBase: string;
+  presentacionId: number;
+  presentacion: string;
+  factor: number;
+  cantidad: number;
+  bonificacion: number;
+  cantidadBase: number;
+  costoBrutoCentavos: number;
+  descuentoCentavos: number;
+  costoNetoCentavos: number;
+  costoRefCentavos: number | null;
+  manejaVencimiento: boolean;
+  excepcionMotivo: string | null;
+  lotes: LoteDeLinea[];
+}
+
+export interface DetalleCompra {
+  cabecera: FilaCompra;
+  lineas: LineaCompra[];
+}
+
+export interface CompraNueva {
+  proveedorId: number;
+  docTipo: string;
+  docNumero: string;
+  docAutorizacion?: string;
+  docFecha: string;
+  totalDocumentoCentavos: number;
+  condicion: string;
+  pagarHasta?: string;
+  observacion?: string;
+  lineas: { presentacionId: number; cantidad: number; bonificacion: number; costoBrutoCentavos: number; descuentoCentavos: number }[];
+}
+
+export interface RecepcionLinea {
+  linea: number;
+  ubicacionId: number;
+  lotes: { numero: string; vencimiento?: string; cantidadBase: number }[];
+}
+
 export const api = {
+  listarProveedores: (incluirInactivos: boolean) => llamar<FilaProveedor[]>("listar_proveedores", { incluirInactivos }),
+  crearProveedor: (proveedor: { nombre: string; nit?: string; telefono?: string; email?: string }) => llamar<number>("crear_proveedor", { proveedor }),
+  editarProveedor: (proveedorId: number, proveedor: { nombre: string; nit?: string; telefono?: string; email?: string }) =>
+    llamar<void>("editar_proveedor", { proveedorId, proveedor }),
+  cambiarActivoProveedor: (proveedorId: number, activo: boolean) => llamar<void>("cambiar_activo_proveedor", { proveedorId, activo }),
+  listarCompras: (estado?: string) => llamar<FilaCompra[]>("listar_compras", { estado: estado ?? null }),
+  detalleCompra: (compraId: number) => llamar<DetalleCompra>("detalle_compra", { compraId }),
+  guardarCompraBorrador: (compraId: number | null, compra: CompraNueva) => llamar<number>("guardar_compra_borrador", { compraId, compra }),
+  cancelarCompra: (compraId: number) => llamar<void>("cancelar_compra", { compraId }),
+  confirmarCompra: (compraId: number, recepcion: RecepcionLinea[], excepcionMotivo?: string) =>
+    llamar<void>("confirmar_compra", { compraId, recepcion, excepcionMotivo: excepcionMotivo ?? null }),
   listarProductos: (texto: string, incluirInactivos: boolean) => llamar<FilaProducto[]>("listar_productos", { texto, incluirInactivos }),
   presentacionesProducto: (productoId: number) => llamar<FilaPresentacion[]>("presentaciones_producto", { productoId }),
   editarProducto: (productoId: number, version: number, nombre: string, stockMinimo: number, diasAlertaVenc: number) =>
