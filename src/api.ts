@@ -296,7 +296,60 @@ export interface RecepcionLinea {
   lotes: { numero: string; vencimiento?: string; cantidadBase: number }[];
 }
 
+export interface FilaVentaDia {
+  ventaId: number;
+  numero: number;
+  fechaHora: string;
+  usuario: string;
+  totalCentavos: number;
+  estado: "COMPLETADA" | "ANULADA";
+  devueltoCentavos: number;
+}
+
+export interface LineaVentaDetalle {
+  ventaDetalleId: number;
+  descripcion: string;
+  cantidad: number;
+  devuelta: number;
+  precioUnitarioCentavos: number;
+  netoCentavos: number;
+}
+
+export interface DevolucionPrevia {
+  tipo: "DEVOLUCION" | "ANULACION";
+  fechaHora: string;
+  motivo: string;
+  reembolsoCentavos: number;
+  usuario: string;
+}
+
+export interface DetalleVenta {
+  cabecera: FilaVentaDia;
+  conPuntosODescuento: boolean;
+  lineas: LineaVentaDetalle[];
+  devoluciones: DevolucionPrevia[];
+}
+
+export interface DevolucionPedida {
+  claveOperacion: string;
+  ventaId: number;
+  motivo: string;
+  lineas: { ventaDetalleId: number; cantidad: number }[];
+  medioPagoId?: number;
+  referencia?: string;
+}
+
+export interface DevolucionRegistrada {
+  devolucionId: number;
+  reembolsoCentavos: number;
+  repetida: boolean;
+}
+
 export const api = {
+  listarVentasDia: (fechaLocal: string) => llamar<FilaVentaDia[]>("listar_ventas_dia", { fechaLocal }),
+  detalleVenta: (ventaId: number) => llamar<DetalleVenta>("detalle_venta", { ventaId }),
+  registrarDevolucion: (devolucion: DevolucionPedida) => llamar<DevolucionRegistrada>("registrar_devolucion", { devolucion }),
+  anularVenta: (devolucion: DevolucionPedida) => llamar<DevolucionRegistrada>("anular_venta", { devolucion }),
   listarProveedores: (incluirInactivos: boolean) => llamar<FilaProveedor[]>("listar_proveedores", { incluirInactivos }),
   crearProveedor: (proveedor: { nombre: string; nit?: string; telefono?: string; email?: string }) => llamar<number>("crear_proveedor", { proveedor }),
   editarProveedor: (proveedorId: number, proveedor: { nombre: string; nit?: string; telefono?: string; email?: string }) =>

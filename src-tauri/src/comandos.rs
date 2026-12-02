@@ -3,7 +3,7 @@
 
 use crate::aplicacion::inicio::{PUNTO_VENTA_PROVISIONAL, UBICACION_MOSTRADOR};
 use crate::aplicacion::seguridad::{self, UsuarioSesion};
-use crate::aplicacion::{caja, catalogo, compras, configuracion, consulta, productos, stock, usuarios, venta};
+use crate::aplicacion::{caja, catalogo, compras, configuracion, consulta, devoluciones, productos, stock, usuarios, venta};
 use crate::error::{ErrorApp, Resultado};
 use crate::{Bd, Rutas, SesionActiva, Sesiones};
 use rusqlite::Connection;
@@ -818,4 +818,67 @@ pub fn confirmar_compra(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, compr
             .collect();
         compras::confirmar(c, compra_id, &r, excepcion_motivo.as_deref(), u.id, ahora)
     })
+}
+
+// ---------------------------------------------------------------- Devoluciones y anulaciones
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DevolucionDto {
+    pub clave_operacion: String,
+    pub venta_id: i64,
+    pub motivo: String,
+    pub lineas: Vec<LineaDevolucionDto>,
+    pub medio_pago_id: Option<i64>,
+    pub referencia: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LineaDevolucionDto {
+    pub venta_detalle_id: i64,
+    pub cantidad: i64,
+}
+
+fn registrar_devolucion_como(bd: &tauri::State<Bd>, ses: &tauri::State<Sesiones>, permiso: &'static str, tipo: &'static str, d: DevolucionDto) -> Resultado<devoluciones::DevolucionRegistrada> {
+    con_sesion(bd, ses, Requisito::Permiso(permiso), |c, u, ahora| {
+        devoluciones::registrar(
+            c,
+            &devoluciones::DevolucionNueva {
+                clave_operacion: &d.clave_operacion,
+                venta_id: d.venta_id,
+                tipo,
+                motivo: &d.motivo,
+                lineas: d.lineas.iter().map(|l| devoluciones::LineaDevuelta { venta_detalle_id: l.venta_detalle_id, cantidad: l.cantidad }).collect(),
+                medio_pago_id: d.medio_pago_id,
+                referencia: d.referencia.as_deref(),
+                autorizado_por: None,
+            },
+            u.id,
+            ahora,
+        )
+    })
+}
+
+/// Ventas de un día local, para elegir la que se devuelve o anula.
+#[tauri::command]
+pub fn listar_ventas_dia(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, fecha_local: String) -> Resultado<Vec<devoluciones::FilaVenta>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("venta.devolver"), |c, _, _| devoluciones::listar_ventas(c, &fecha_local))
+}
+
+#[tauri::command]
+pub fn detalle_venta(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, venta_id: i64) -> Resultado<devoluciones::DetalleVenta> {
+    con_sesion(&bd, &ses, Requisito::Permiso("venta.devolver"), |c, _, _| devoluciones::detalle_venta(c, venta_id))
+}
+
+/// Devuelve parte o todo lo vendido; reembolsa por el medio indicado y regresa el stock a Devoluciones.
+#[tauri::command]
+pub fn registrar_devolucion(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, devolucion: DevolucionDto) -> Resultado<devoluciones::DevolucionRegistrada> {
+    registrar_devolucion_como(&bd, &ses, "venta.devolver", "DEVOLUCION", devolucion)
+}
+
+/// Anula la venta completa (las líneas se ignoran). Pide su propio permiso.
+#[tauri::command]
+pub fn anular_venta(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, devolucion: DevolucionDto) -> Resultado<devoluciones::DevolucionRegistrada> {
+    registrar_devolucion_como(&bd, &ses, "venta.anular", "ANULACION", devolucion)
 }

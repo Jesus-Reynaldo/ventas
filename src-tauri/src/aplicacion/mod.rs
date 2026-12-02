@@ -6,6 +6,7 @@ pub mod auditoria;
 pub mod caja;
 pub mod compras;
 pub mod consulta;
+pub mod devoluciones;
 pub mod inicio;
 pub mod productos;
 pub mod seguridad;

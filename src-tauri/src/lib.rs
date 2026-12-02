@@ -97,7 +97,11 @@ pub fn run() {
             comandos::detalle_compra,
             comandos::guardar_compra_borrador,
             comandos::cancelar_compra,
-            comandos::confirmar_compra
+            comandos::confirmar_compra,
+            comandos::listar_ventas_dia,
+            comandos::detalle_venta,
+            comandos::registrar_devolucion,
+            comandos::anular_venta
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
