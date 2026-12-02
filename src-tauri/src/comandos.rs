@@ -3,7 +3,7 @@
 
 use crate::aplicacion::inicio::{PUNTO_VENTA_PROVISIONAL, UBICACION_MOSTRADOR};
 use crate::aplicacion::seguridad::{self, UsuarioSesion};
-use crate::aplicacion::{caja, catalogo, configuracion, consulta, usuarios, venta};
+use crate::aplicacion::{caja, catalogo, configuracion, consulta, stock, usuarios, venta};
 use crate::error::{ErrorApp, Resultado};
 use crate::{Bd, Rutas, SesionActiva, Sesiones};
 use rusqlite::Connection;
@@ -545,4 +545,91 @@ mod pruebas {
         let sesiones: i64 = app.state::<Bd>().0.lock().unwrap().query_row("SELECT count(*) FROM sesion WHERE fin IS NULL", [], |f| f.get(0)).unwrap();
         assert_eq!(sesiones, 1);
     }
+}
+
+// ---------------------------------------------------------------- Existencias y lotes
+
+#[tauri::command]
+pub fn listar_existencias(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, texto: String, solo_alertas: bool) -> Resultado<Vec<stock::ResumenProducto>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ver"), |c, _, ahora| stock::resumen(c, ahora, &texto, solo_alertas))
+}
+
+#[tauri::command]
+pub fn lotes_producto(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, producto_id: i64) -> Resultado<Vec<stock::FilaLote>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ver"), |c, _, ahora| stock::lotes(c, producto_id, ahora))
+}
+
+#[tauri::command]
+pub fn listar_ubicaciones(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>) -> Resultado<Vec<stock::FilaUbicacion>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ver"), |c, _, _| stock::ubicaciones(c))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntradaDto {
+    pub producto_id: i64,
+    pub numero_lote: String,
+    pub vencimiento: Option<String>,
+    pub ubicacion_id: i64,
+    pub cantidad: i64,
+    pub clave_operacion: String,
+}
+
+/// Carga de saldo inicial de un producto existente. Devuelve el id del lote.
+#[tauri::command]
+pub fn entrada_stock(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, entrada: EntradaDto) -> Resultado<i64> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ajustar"), |c, u, ahora| {
+        stock::entrada_saldo_inicial(
+            c,
+            &catalogo::EntradaStock {
+                producto_id: entrada.producto_id,
+                numero_lote: &entrada.numero_lote,
+                vencimiento: entrada.vencimiento.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+                ubicacion_id: entrada.ubicacion_id,
+                cantidad_base: entrada.cantidad,
+                tipo: "SALDO_INICIAL",
+                clave_operacion: &entrada.clave_operacion,
+            },
+            u.id,
+            ahora,
+        )
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AjusteDto {
+    pub lote_id: i64,
+    pub ubicacion_id: i64,
+    pub tipo: String,
+    pub cantidad: i64,
+    pub motivo: Option<String>,
+    pub clave_operacion: String,
+}
+
+#[tauri::command]
+pub fn ajustar_stock(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, ajuste: AjusteDto) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ajustar"), |c, u, ahora| {
+        stock::ajustar(
+            c,
+            &stock::Ajuste {
+                lote_id: ajuste.lote_id,
+                ubicacion_id: ajuste.ubicacion_id,
+                tipo: &ajuste.tipo,
+                cantidad: ajuste.cantidad,
+                motivo: ajuste.motivo.as_deref(),
+                clave_operacion: &ajuste.clave_operacion,
+            },
+            u.id,
+            ahora,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn cambiar_estado_lote(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, lote_id: i64, estado: String, motivo: String) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.lote_estado"), |c, u, ahora| {
+        let puede_reactivar = seguridad::permisos_de(c, u.id)?.contains("stock.reactivar_retirado");
+        stock::cambiar_estado_lote(c, lote_id, &estado, &motivo, puede_reactivar, u.id, ahora)
+    })
 }

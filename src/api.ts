@@ -161,7 +161,50 @@ export interface Problema {
   nivel: string;
 }
 
+export interface ResumenProducto {
+  productoId: number;
+  codigoInterno: string;
+  nombre: string;
+  unidadBase: string;
+  stockMinimo: number;
+  controlado: boolean;
+  vendible: number;
+  total: number;
+  proximoVencimiento: string | null;
+  bajoMinimo: boolean;
+  porVencer: boolean;
+  vencidoConSaldo: boolean;
+}
+
+export interface FilaLote {
+  loteId: number;
+  numero: string;
+  vencimiento: string | null;
+  estado: "DISPONIBLE" | "CUARENTENA" | "RETIRADO" | "ANULADO";
+  ubicacionId: number | null;
+  ubicacion: string | null;
+  cantidad: number;
+  vencido: boolean;
+  diasParaVencer: number | null;
+}
+
+export interface FilaUbicacion {
+  id: number;
+  nombre: string;
+  permiteVenta: boolean;
+}
+
+export type TipoAjuste = "AJUSTE" | "BAJA_VENCIMIENTO" | "BAJA_DANO";
+
 export const api = {
+  listarExistencias: (texto: string, soloAlertas: boolean) => llamar<ResumenProducto[]>("listar_existencias", { texto, soloAlertas }),
+  lotesProducto: (productoId: number) => llamar<FilaLote[]>("lotes_producto", { productoId }),
+  listarUbicaciones: () => llamar<FilaUbicacion[]>("listar_ubicaciones"),
+  entradaStock: (entrada: { productoId: number; numeroLote: string; vencimiento?: string; ubicacionId: number; cantidad: number; claveOperacion: string }) =>
+    llamar<number>("entrada_stock", { entrada }),
+  ajustarStock: (ajuste: { loteId: number; ubicacionId: number; tipo: TipoAjuste; cantidad: number; motivo?: string; claveOperacion: string }) =>
+    llamar<void>("ajustar_stock", { ajuste }),
+  cambiarEstadoLote: (loteId: number, estado: string, motivo: string) => llamar<void>("cambiar_estado_lote", { loteId, estado, motivo }),
   leerConfig: () => llamar<ConfigFarmacia>("leer_config"),
   guardarConfig: (config: ConfigFarmacia) => llamar<void>("guardar_config", { config }),
   preparacion: () => llamar<Problema[]>("preparacion"),

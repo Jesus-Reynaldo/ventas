@@ -214,8 +214,12 @@ mod pruebas {
         cfg.nombre_comercial = "  ".into();
         assert_eq!(guardar(&mut c, 2, &cfg, T).unwrap_err().codigo(), "VALIDACION");
         cfg.nombre_comercial = "X".into();
-        cfg.ruta_respaldos = Some("/proc/no-se-puede/respaldos".into());
+        // Una ruta que cuelga de un archivo no se puede crear en ningún sistema (y no deja carpetas sueltas).
+        let archivo = std::env::temp_dir().join(format!("ventas-cfg-archivo-{}", std::process::id()));
+        std::fs::write(&archivo, b"x").unwrap();
+        cfg.ruta_respaldos = Some(archivo.join("respaldos").to_string_lossy().into_owned());
         assert_eq!(guardar(&mut c, 2, &cfg, T).unwrap_err().codigo(), "VALIDACION");
+        let _ = std::fs::remove_file(&archivo);
         let dir = std::env::temp_dir().join(format!("ventas-cfg-{}", std::process::id()));
         cfg.ruta_respaldos = Some(dir.to_string_lossy().into_owned());
         guardar(&mut c, 2, &cfg, T).unwrap();

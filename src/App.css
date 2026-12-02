@@ -34,3 +34,6 @@ td.num { text-align: right; }
 }
 .acceso { max-width: 420px; margin: 8vh auto 0; }
 nav .usuario { margin-left: auto; align-self: center; opacity: .7; font-size: .9rem; }
+.chip { font-size: .75rem; padding: 1px 6px; border-radius: 10px; background: #e4e7eb; color: #1f2933; margin-left: 4px; }
+.chip.alerta { background: #fbd5d5; color: #8a1c1c; }
+.chip.aviso { background: #fde8c0; color: #7a4b00; }

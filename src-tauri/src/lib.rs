@@ -75,7 +75,13 @@ pub fn run() {
             comandos::resumen_turno_actual,
             comandos::registrar_movimiento_caja,
             comandos::cerrar_turno,
-            comandos::ticket_venta
+            comandos::ticket_venta,
+            comandos::listar_existencias,
+            comandos::lotes_producto,
+            comandos::listar_ubicaciones,
+            comandos::entrada_stock,
+            comandos::ajustar_stock,
+            comandos::cambiar_estado_lote
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

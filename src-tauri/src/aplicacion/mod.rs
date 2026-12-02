@@ -7,6 +7,7 @@ pub mod caja;
 pub mod consulta;
 pub mod inicio;
 pub mod seguridad;
+pub mod stock;
 pub mod usuarios;
 pub mod venta;
 

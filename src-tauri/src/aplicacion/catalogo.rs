@@ -25,7 +25,6 @@ pub struct ProductoCreado {
 }
 
 /// P1: el producto nace con su presentación base activa (factor 1) y su primer precio.
-#[allow(dead_code)] // se expone en la pantalla de catálogo (Fase 2)
 pub fn crear_producto(c: &mut Connection, p: &NuevoProducto, usuario_id: i64, ahora: &str) -> Resultado<ProductoCreado> {
     let tx = escritura(c)?;
     let r = crear_producto_en(&tx, p, usuario_id, ahora)?;
@@ -57,7 +56,6 @@ fn crear_producto_en(tx: &Connection, p: &NuevoProducto, usuario_id: i64, ahora:
 }
 
 /// P2: un empaque distinto es otra presentación (caja, blíster) con su propio precio (P5).
-#[allow(dead_code)] // se expone en la pantalla de catálogo (Fase 2)
 pub fn agregar_presentacion(
     c: &mut Connection,
     producto_id: i64,
@@ -87,7 +85,6 @@ pub fn agregar_codigo_barras(c: &Connection, presentacion_id: i64, codigo: &str)
 }
 
 /// P7: un cambio de precio agrega una fila; las ventas ya hechas conservan el suyo.
-#[allow(dead_code)] // se expone en la pantalla de catálogo (Fase 2)
 pub fn cambiar_precio(c: &mut Connection, presentacion_id: i64, precio_centavos: i64, usuario_id: i64, ahora: &str) -> Resultado<()> {
     let tx = escritura(c)?;
     poner_precio(&tx, presentacion_id, precio_centavos, usuario_id, ahora)?;
@@ -121,7 +118,6 @@ pub struct EntradaStock<'a> {
 
 /// Registra una entrada de stock. L2: si el lote ya existe con el mismo vencimiento se reutiliza;
 /// con otro vencimiento se detiene para revisión. Devuelve el id del lote.
-#[allow(dead_code)] // se expone en la pantalla de catálogo (Fase 2)
 pub fn registrar_entrada(c: &mut Connection, e: &EntradaStock, usuario_id: i64, ahora: &str) -> Resultado<i64> {
     let tx = escritura(c)?;
     let id = registrar_entrada_en(&tx, e, usuario_id, ahora)?;

@@ -55,6 +55,7 @@ Cada fase termina con algo que se puede usar y probar. Las pruebas de Rust se ha
 - Lotes, ubicaciones y movimientos; ajustes, bajas y traslados.
 - Pantallas de catálogo y de existencias con alertas de vencimiento y stock mínimo.
 - Conteo físico y actas de baja (diseño pendiente).
+- Estado (2026-12-02): hecha la parte de existencias: resumen con alertas, lotes, ajustes, bajas, saldo inicial y cambio de estado de lote (`aplicacion/stock.rs`, pestaña Existencias, 10 pruebas). Decisión: la alerta de stock mínimo solo se activa si el producto tiene un mínimo mayor que cero; la regla S de `001` ("menor o igual") marcaría como bajo mínimo todo producto sin mínimo configurado y sin existencias. Pendiente: editar productos y su mínimo, laboratorios y líneas, presentaciones y códigos de barras desde pantalla, traslados entre ubicaciones (hoy hay solo Mostrador), conteo físico, y controlados (esperan los libros de la Fase 4).
 
 ### Fase 3: compras
 - Borrador, recepción por lotes y confirmación (006), con autorización de controlados y cadena de frío.
