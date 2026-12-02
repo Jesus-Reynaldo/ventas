@@ -196,7 +196,39 @@ export interface FilaUbicacion {
 
 export type TipoAjuste = "AJUSTE" | "BAJA_VENCIMIENTO" | "BAJA_DANO";
 
+export interface FilaProducto {
+  productoId: number;
+  codigoInterno: string;
+  nombre: string;
+  unidadBase: string;
+  categoria: string;
+  controlado: boolean;
+  stockMinimo: number;
+  diasAlertaVenc: number;
+  activo: boolean;
+  version: number;
+  precioBaseCentavos: number | null;
+}
+
+export interface FilaPresentacion {
+  presentacionId: number;
+  nombre: string;
+  factor: number;
+  activo: boolean;
+  precioCentavos: number | null;
+  codigos: string[];
+}
+
 export const api = {
+  listarProductos: (texto: string, incluirInactivos: boolean) => llamar<FilaProducto[]>("listar_productos", { texto, incluirInactivos }),
+  presentacionesProducto: (productoId: number) => llamar<FilaPresentacion[]>("presentaciones_producto", { productoId }),
+  editarProducto: (productoId: number, version: number, nombre: string, stockMinimo: number, diasAlertaVenc: number) =>
+    llamar<void>("editar_producto", { productoId, version, nombre, stockMinimo, diasAlertaVenc }),
+  cambiarActivoProducto: (productoId: number, activo: boolean) => llamar<void>("cambiar_activo_producto", { productoId, activo }),
+  nuevaPresentacion: (productoId: number, nombre: string, factor: number, precioCentavos: number) =>
+    llamar<number>("nueva_presentacion", { productoId, nombre, factor, precioCentavos }),
+  nuevoCodigoBarras: (presentacionId: number, codigo: string) => llamar<void>("nuevo_codigo_barras", { presentacionId, codigo }),
+  cambiarPrecio: (presentacionId: number, precioCentavos: number) => llamar<void>("cambiar_precio", { presentacionId, precioCentavos }),
   listarExistencias: (texto: string, soloAlertas: boolean) => llamar<ResumenProducto[]>("listar_existencias", { texto, soloAlertas }),
   lotesProducto: (productoId: number) => llamar<FilaLote[]>("lotes_producto", { productoId }),
   listarUbicaciones: () => llamar<FilaUbicacion[]>("listar_ubicaciones"),

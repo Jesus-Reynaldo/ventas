@@ -3,7 +3,7 @@
 
 use crate::aplicacion::inicio::{PUNTO_VENTA_PROVISIONAL, UBICACION_MOSTRADOR};
 use crate::aplicacion::seguridad::{self, UsuarioSesion};
-use crate::aplicacion::{caja, catalogo, configuracion, consulta, stock, usuarios, venta};
+use crate::aplicacion::{caja, catalogo, configuracion, consulta, productos, stock, usuarios, venta};
 use crate::error::{ErrorApp, Resultado};
 use crate::{Bd, Rutas, SesionActiva, Sesiones};
 use rusqlite::Connection;
@@ -632,4 +632,45 @@ pub fn cambiar_estado_lote(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, lo
         let puede_reactivar = seguridad::permisos_de(c, u.id)?.contains("stock.reactivar_retirado");
         stock::cambiar_estado_lote(c, lote_id, &estado, &motivo, puede_reactivar, u.id, ahora)
     })
+}
+
+// ---------------------------------------------------------------- Catálogo: consulta y edición
+
+#[tauri::command]
+pub fn listar_productos(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, texto: String, incluir_inactivos: bool) -> Resultado<Vec<productos::FilaProducto>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("catalogo.ver"), |c, _, ahora| productos::listar(c, ahora, &texto, incluir_inactivos))
+}
+
+#[tauri::command]
+pub fn presentaciones_producto(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, producto_id: i64) -> Resultado<Vec<productos::FilaPresentacion>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("catalogo.ver"), |c, _, ahora| productos::presentaciones(c, producto_id, ahora))
+}
+
+#[tauri::command]
+pub fn editar_producto(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, producto_id: i64, version: i64, nombre: String, stock_minimo: i64, dias_alerta_venc: i64) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("catalogo.editar"), |c, u, ahora| {
+        productos::editar(c, producto_id, version, &productos::Cambios { nombre: &nombre, stock_minimo, dias_alerta_venc }, u.id, ahora)
+    })
+}
+
+#[tauri::command]
+pub fn cambiar_activo_producto(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, producto_id: i64, activo: bool) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("catalogo.editar"), |c, u, ahora| productos::cambiar_activo(c, producto_id, activo, u.id, ahora))
+}
+
+#[tauri::command]
+pub fn nueva_presentacion(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, producto_id: i64, nombre: String, factor: i64, precio_centavos: i64) -> Resultado<i64> {
+    con_sesion(&bd, &ses, Requisito::Permiso("catalogo.editar"), |c, u, ahora| {
+        productos::nueva_presentacion(c, producto_id, &nombre, factor, precio_centavos, u.id, ahora)
+    })
+}
+
+#[tauri::command]
+pub fn nuevo_codigo_barras(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, presentacion_id: i64, codigo: String) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("catalogo.editar"), |c, _, _| productos::nuevo_codigo_barras(c, presentacion_id, &codigo))
+}
+
+#[tauri::command]
+pub fn cambiar_precio(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, presentacion_id: i64, precio_centavos: i64) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("catalogo.precios"), |c, u, ahora| catalogo::cambiar_precio(c, presentacion_id, precio_centavos, u.id, ahora))
 }

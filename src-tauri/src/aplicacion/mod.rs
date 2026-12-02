@@ -6,6 +6,7 @@ pub mod auditoria;
 pub mod caja;
 pub mod consulta;
 pub mod inicio;
+pub mod productos;
 pub mod seguridad;
 pub mod stock;
 pub mod usuarios;

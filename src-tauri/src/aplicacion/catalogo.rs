@@ -25,6 +25,7 @@ pub struct ProductoCreado {
 }
 
 /// P1: el producto nace con su presentación base activa (factor 1) y su primer precio.
+#[allow(dead_code)] // en producción se usa `alta_producto` (producto + primer lote en una transacción); esta es la versión sin lote
 pub fn crear_producto(c: &mut Connection, p: &NuevoProducto, usuario_id: i64, ahora: &str) -> Resultado<ProductoCreado> {
     let tx = escritura(c)?;
     let r = crear_producto_en(&tx, p, usuario_id, ahora)?;

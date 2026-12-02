@@ -14,7 +14,7 @@ type Vista = "venta" | "caja" | "productos" | "existencias" | "usuarios" | "conf
 const PESTANAS: { vista: Vista; texto: string; permiso: string }[] = [
   { vista: "venta", texto: "Venta", permiso: "venta.vender" },
   { vista: "caja", texto: "Caja", permiso: "caja.turno_propio" },
-  { vista: "productos", texto: "Productos", permiso: "catalogo.editar" },
+  { vista: "productos", texto: "Productos", permiso: "catalogo.ver" },
   { vista: "existencias", texto: "Existencias", permiso: "stock.ver" },
   { vista: "usuarios", texto: "Usuarios", permiso: "usuarios.gestionar" },
   { vista: "configuracion", texto: "Configuración", permiso: "config.editar" },
@@ -71,7 +71,7 @@ export default function App() {
       {!actual ? <p className="vacio">Su rol no tiene pantallas disponibles.</p>
         : actual.vista === "venta" ? <Venta />
         : actual.vista === "caja" ? <Caja />
-        : actual.vista === "productos" ? <Productos />
+        : actual.vista === "productos" ? <Productos yo={usuario} />
         : actual.vista === "existencias" ? <Existencias yo={usuario} />
         : actual.vista === "usuarios" ? <Usuarios yo={usuario} />
         : <Configuracion yo={usuario} />}
