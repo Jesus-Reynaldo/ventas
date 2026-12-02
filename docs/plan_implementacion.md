@@ -45,7 +45,8 @@ Cada fase termina con algo que se puede usar y probar. Las pruebas de Rust se ha
 - Resultado: la app abre, crea la base y se puede respaldar.
 - Estado (2026-12-02): hecho en `src-tauri/src/` (errores, conexión, migraciones 001 a 006, respaldo diario, 18 pruebas). Pendiente: reproducir más casos de `pruebas/` en Rust a medida que se construya cada módulo, y elegir otra unidad para los respaldos (Fase 1).
 
-### Fase 1: usuarios, permisos y configuración (módulo 007 de diseño primero)
+### Fase 1: usuarios, permisos y configuración
+- Diseño hecho (2026-12-02): `docs/modelo/007_usuarios_permisos.md` y `.sql`, 90 comprobaciones. Falta confirmar con el dueño y el regente los permisos por rol, los topes de descuento y los parámetros de seguridad (ver su sección "Por confirmar"). Después: copiarlo como migración 007 y programar el inicio de sesión, el chequeo de permisos por comando, la auditoría y el asistente de primer arranque.
 - Inicio de sesión local, roles, permisos por acción, auditoría general.
 - Configuración de la farmacia y de la sucursal.
 
@@ -83,7 +84,7 @@ Cierre de día (2026-12-02): resumen del turno por medio de pago, retiros y gast
 
 ## Qué falta definir
 
-- **Diseño:** módulo 007 (usuarios y permisos), inventario físico y bajas, orden de compra, formatos de reportes.
+- **Diseño:** inventario físico y bajas, orden de compra, formatos de reportes.
 - **Validación externa:** plazos de recetas con el regente o el SEDES, reglas de controlados, formatos de informes, y las fórmulas del SIAT en el piloto.
 - **Operación:** impresoras, lector de códigos de barras, equipo de caja, quién instala y respalda.
 
