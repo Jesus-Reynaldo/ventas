@@ -64,6 +64,7 @@ Cada fase termina con algo que se puede usar y probar. Las pruebas de Rust se ha
 - Pagos y devoluciones al proveedor.
 
 ### Fase 4: venta y caja (el núcleo)
+- Estado (2026-12-02, rama `fase-4-devoluciones-anulaciones`): hechas las devoluciones parciales y la anulación completa (`aplicacion/devoluciones.rs`, pestaña Devoluciones, 8 pruebas): vuelven lote por lote a la ubicación `Devoluciones` (sin venta), reembolso exacto por medio de pago que baja el efectivo esperado del turno. Probada en la app real (devolución parcial, anulación, efectivo esperado y ubicación Devoluciones). Pendiente: reingresar lo que espera en Devoluciones, autorización de un supervisor para el cajero (`seguridad::autorizar`), plazos de devolución (los define el regente), ventas con puntos o descuento adicional, y revisar lo que espera en Devoluciones (reingreso o baja). Siguen promociones, puntos y controlados.
 - Punto de venta: búsqueda por nombre y código, fracciones, FEFO por lote, promociones, puntos y pago mixto.
 - Apertura y cierre de turno, retiros, devoluciones y anulaciones.
 - Recetas, retirante y asientos de libros para controlados.
