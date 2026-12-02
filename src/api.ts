@@ -8,7 +8,11 @@ export interface ErrorApp {
 
 export function mensajeDeError(e: unknown): string {
   if (e && typeof e === "object" && "mensaje" in e) return String((e as ErrorApp).mensaje);
-  return "Ocurrió un error inesperado";
+  if (!("__TAURI_INTERNALS__" in window)) {
+    return "Esta página está abierta en un navegador. Use la ventana de la aplicación (npm run tauri dev), no localhost:1420.";
+  }
+  const detalle = e instanceof Error ? e.message : typeof e === "string" ? e : "";
+  return detalle ? `Ocurrió un error inesperado: ${detalle}` : "Ocurrió un error inesperado";
 }
 
 export interface ItemBusqueda {
@@ -123,7 +127,31 @@ export interface UsuarioNuevo {
   matriculaProfesional?: string;
 }
 
+export interface ConfigFarmacia {
+  nombreComercial: string;
+  direccion: string | null;
+  ciudad: string | null;
+  telefono: string | null;
+  leyendaTicket: string | null;
+  anchoTicketMm: number;
+  rutaRespaldos: string | null;
+  respaldosConservar: number;
+  minutosInactividad: number;
+  maxIntentosClave: number;
+  minutosBloqueoClave: number;
+  largoMinimoClave: number;
+}
+
+export interface Problema {
+  problema: string;
+  nivel: string;
+}
+
 export const api = {
+  leerConfig: () => invoke<ConfigFarmacia>("leer_config"),
+  guardarConfig: (config: ConfigFarmacia) => invoke<void>("guardar_config", { config }),
+  preparacion: () => invoke<Problema[]>("preparacion"),
+  respaldarAhora: () => invoke<string | null>("respaldar_ahora"),
   listarUsuarios: () => invoke<FilaUsuario[]>("listar_usuarios"),
   listarRoles: () => invoke<FilaRol[]>("listar_roles"),
   crearUsuario: (usuario: UsuarioNuevo) => invoke<number>("crear_usuario", { usuario }),

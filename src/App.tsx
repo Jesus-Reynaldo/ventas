@@ -1,19 +1,21 @@
 import { useCallback, useEffect, useState } from "react";
 import Acceso, { CambiarClave } from "./Acceso";
 import Caja from "./Caja";
+import Configuracion from "./Configuracion";
 import Productos from "./Productos";
 import Usuarios from "./Usuarios";
 import Venta from "./Venta";
 import { api, mensajeDeError, type EstadoInicio, type UsuarioSesion } from "./api";
 import "./App.css";
 
-type Vista = "venta" | "caja" | "productos" | "usuarios";
+type Vista = "venta" | "caja" | "productos" | "usuarios" | "configuracion";
 
 const PESTANAS: { vista: Vista; texto: string; permiso: string }[] = [
   { vista: "venta", texto: "Venta", permiso: "venta.vender" },
   { vista: "caja", texto: "Caja", permiso: "caja.turno_propio" },
   { vista: "productos", texto: "Productos", permiso: "catalogo.editar" },
   { vista: "usuarios", texto: "Usuarios", permiso: "usuarios.gestionar" },
+  { vista: "configuracion", texto: "Configuración", permiso: "config.editar" },
 ];
 
 export default function App() {
@@ -72,7 +74,8 @@ export default function App() {
         : actual.vista === "venta" ? <Venta />
         : actual.vista === "caja" ? <Caja />
         : actual.vista === "productos" ? <Productos />
-        : <Usuarios yo={usuario} />}
+        : actual.vista === "usuarios" ? <Usuarios yo={usuario} />
+        : <Configuracion yo={usuario} />}
     </main>
   );
 }
