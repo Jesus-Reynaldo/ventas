@@ -1,0 +1,244 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { api, mensajeDeError, type FilaLote, type FilaUbicacion, type ResumenProducto, type TipoAjuste, type UsuarioSesion } from "./api";
+
+type Accion =
+  | { tipo: "ajuste"; lote: FilaLote }
+  | { tipo: "estado"; lote: FilaLote }
+  | { tipo: "entrada" };
+
+const TEXTO_ESTADO: Record<string, string> = { DISPONIBLE: "Disponible", CUARENTENA: "Cuarentena", RETIRADO: "Retirado" };
+
+/** Estados a los que se puede pasar desde el actual (el diagrama de 001; el backend lo vuelve a comprobar). */
+const DESTINOS: Record<string, string[]> = {
+  DISPONIBLE: ["CUARENTENA", "RETIRADO", "ANULADO"],
+  CUARENTENA: ["DISPONIBLE", "RETIRADO", "ANULADO"],
+  RETIRADO: ["CUARENTENA", "ANULADO"],
+};
+
+function vence(l: FilaLote): string {
+  if (!l.vencimiento) return "Sin vencimiento";
+  if (l.vencido) return `${l.vencimiento} (vencido)`;
+  return `${l.vencimiento} (${l.diasParaVencer} d)`;
+}
+
+export default function Existencias({ yo }: { yo: UsuarioSesion }) {
+  const puedeAjustar = yo.permisos.includes("stock.ajustar");
+  const puedeEstado = yo.permisos.includes("stock.lote_estado");
+
+  const [texto, setTexto] = useState("");
+  const [soloAlertas, setSoloAlertas] = useState(false);
+  const [productos, setProductos] = useState<ResumenProducto[]>([]);
+  const [elegido, setElegido] = useState<ResumenProducto | null>(null);
+  const [lotes, setLotes] = useState<FilaLote[]>([]);
+  const [ubicaciones, setUbicaciones] = useState<FilaUbicacion[]>([]);
+  const [accion, setAccion] = useState<Accion | null>(null);
+  const [verAgotados, setVerAgotados] = useState(false);
+  const [error, setError] = useState("");
+  const [aviso, setAviso] = useState("");
+
+  const cargarProductos = useCallback(() => {
+    api.listarExistencias(texto, soloAlertas).then(setProductos).catch((e) => setError(mensajeDeError(e)));
+  }, [texto, soloAlertas]);
+  useEffect(() => { const t = setTimeout(cargarProductos, 200); return () => clearTimeout(t); }, [cargarProductos]);
+  useEffect(() => { api.listarUbicaciones().then(setUbicaciones).catch(() => {}); }, []);
+
+  const cargarLotes = useCallback((p: ResumenProducto) => {
+    api.lotesProducto(p.productoId).then(setLotes).catch((e) => setError(mensajeDeError(e)));
+  }, []);
+
+  function elegir(p: ResumenProducto) {
+    setElegido(p); setAccion(null); setError(""); setAviso(""); setLotes([]);
+    cargarLotes(p);
+  }
+
+  /** Corre una operación, refresca la lista y los lotes, y cierra el formulario si salió bien. */
+  async function hacer(op: () => Promise<unknown>, exito: string): Promise<boolean> {
+    setError(""); setAviso("");
+    try {
+      await op();
+      setAviso(exito); setAccion(null);
+      cargarProductos();
+      if (elegido) cargarLotes(elegido);
+      return true;
+    } catch (e) { setError(mensajeDeError(e)); return false; }
+  }
+
+  // El resumen del producto elegido se mantiene al día cuando cambia la lista.
+  const actual = elegido ? productos.find((p) => p.productoId === elegido.productoId) ?? elegido : null;
+  const visibles = lotes.filter((l) => verAgotados || l.cantidad > 0 || l.estado !== "DISPONIBLE");
+
+  return (
+    <div className="venta">
+      <section className="panel">
+        <h2>Existencias</h2>
+        <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Buscar por nombre o código" />
+        <label style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <input type="checkbox" checked={soloAlertas} onChange={(e) => setSoloAlertas(e.target.checked)} /> Solo con alertas
+        </label>
+        {error && !elegido && <p className="error">{error}</p>}
+        {productos.length === 0 ? <p className="vacio">{soloAlertas ? "Sin alertas." : "No hay productos."}</p> : (
+          <ul className="resultados">
+            {productos.map((p) => (
+              <li key={p.productoId}>
+                <button className={actual?.productoId === p.productoId ? "activo" : ""} onClick={() => elegir(p)}>
+                  <span>{p.nombre}</span>
+                  <span>{p.vendible} {p.unidadBase}</span>
+                  <small>
+                    {p.codigoInterno}
+                    {p.bajoMinimo && <span className="chip alerta"> bajo mínimo ({p.stockMinimo})</span>}
+                    {p.vencidoConSaldo && <span className="chip alerta"> vencido con saldo</span>}
+                    {p.porVencer && <span className="chip aviso"> por vencer</span>}
+                    {p.controlado && <span className="chip"> controlado</span>}
+                  </small>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        {!actual ? <section className="panel"><p className="vacio">Elija un producto para ver sus lotes.</p></section> : (
+          <section className="panel">
+            <h2>{actual.nombre}</h2>
+            <p>
+              Vendible: <b>{actual.vendible}</b> · Total: {actual.total} {actual.unidadBase}
+              {actual.proximoVencimiento && <> · Vence primero: {actual.proximoVencimiento}</>}
+            </p>
+            {actual.controlado && <p className="vacio">Producto con libro de control: sus movimientos de stock se habilitan con los libros (Fase 4).</p>}
+            {error && <p className="error">{error}</p>}
+            {aviso && <p className="exito">{aviso}</p>}
+            <label style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <input type="checkbox" checked={verAgotados} onChange={(e) => setVerAgotados(e.target.checked)} /> Mostrar lotes agotados
+            </label>
+            {visibles.length === 0 ? <p className="vacio">Sin lotes con saldo.</p> : (
+              <table>
+                <tbody>
+                  {visibles.map((l, i) => (
+                    <tr key={`${l.loteId}-${l.ubicacionId ?? i}`}>
+                      <td>{l.numero}<br /><small>{l.ubicacion ?? "sin ubicación"}</small></td>
+                      <td>{vence(l)}</td>
+                      <td>{TEXTO_ESTADO[l.estado] ?? l.estado}</td>
+                      <td className="num">{l.cantidad}</td>
+                      <td>
+                        {puedeAjustar && !actual.controlado && l.ubicacionId !== null && <button onClick={() => { setAccion({ tipo: "ajuste", lote: l }); setError(""); setAviso(""); }}>Ajustar</button>}{" "}
+                        {puedeEstado && <button onClick={() => { setAccion({ tipo: "estado", lote: l }); setError(""); setAviso(""); }}>Estado</button>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {puedeAjustar && !actual.controlado && !accion && <button onClick={() => { setAccion({ tipo: "entrada" }); setError(""); setAviso(""); }}>Cargar saldo inicial de un lote</button>}
+          </section>
+        )}
+
+        {actual && accion?.tipo === "ajuste" && <FormAjuste lote={accion.lote} unidad={actual.unidadBase} hacer={hacer} alCerrar={() => setAccion(null)} />}
+        {actual && accion?.tipo === "estado" && <FormEstado lote={accion.lote} hacer={hacer} alCerrar={() => setAccion(null)} />}
+        {actual && accion?.tipo === "entrada" && <FormEntrada producto={actual} ubicaciones={ubicaciones} hacer={hacer} alCerrar={() => setAccion(null)} />}
+      </div>
+    </div>
+  );
+}
+
+type Hacer = (op: () => Promise<unknown>, exito: string) => Promise<boolean>;
+
+/** Una clave por intento: si el envío se repite (doble clic, reintento) el backend no mueve el stock dos veces. */
+function useClave() {
+  const clave = useRef(crypto.randomUUID());
+  return { actual: () => clave.current, renovar: () => { clave.current = crypto.randomUUID(); } };
+}
+
+function FormAjuste({ lote, unidad, hacer, alCerrar }: { lote: FilaLote; unidad: string; hacer: Hacer; alCerrar: () => void }) {
+  const [tipo, setTipo] = useState<TipoAjuste>("AJUSTE");
+  const [cantidad, setCantidad] = useState("");
+  const [motivo, setMotivo] = useState("");
+  const clave = useClave();
+  const n = Number(cantidad);
+  const valido = Number.isInteger(n) && n !== 0 && (tipo === "AJUSTE" || n > 0) && (tipo === "BAJA_VENCIMIENTO" || motivo.trim() !== "");
+
+  async function enviar(e: FormEvent) {
+    e.preventDefault();
+    const ok = await hacer(
+      () => api.ajustarStock({ loteId: lote.loteId, ubicacionId: lote.ubicacionId!, tipo, cantidad: n, motivo: motivo.trim() || undefined, claveOperacion: clave.actual() }),
+      tipo === "AJUSTE" ? "Ajuste registrado" : "Baja registrada",
+    );
+    if (ok) clave.renovar();
+  }
+
+  return (
+    <form className="panel" onSubmit={enviar}>
+      <h3>Lote {lote.numero} · saldo {lote.cantidad} {unidad}</h3>
+      <label>Movimiento
+        <select value={tipo} onChange={(e) => setTipo(e.target.value as TipoAjuste)}>
+          <option value="AJUSTE">Ajuste por conteo (suma o resta)</option>
+          <option value="BAJA_DANO">Baja por daño</option>
+          <option value="BAJA_VENCIMIENTO">Baja por vencimiento</option>
+        </select>
+      </label>
+      <label>{tipo === "AJUSTE" ? "Diferencia (negativa resta)" : "Cantidad que sale"}
+        <input value={cantidad} inputMode="numeric" onChange={(e) => setCantidad(e.target.value)} autoFocus />
+      </label>
+      <label>Motivo{tipo === "BAJA_VENCIMIENTO" ? " (opcional)" : ""}
+        <input value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+      </label>
+      <button className="cobrar" disabled={!valido}>Registrar</button>
+      <button type="button" onClick={alCerrar}>Cancelar</button>
+    </form>
+  );
+}
+
+function FormEstado({ lote, hacer, alCerrar }: { lote: FilaLote; hacer: Hacer; alCerrar: () => void }) {
+  const destinos = DESTINOS[lote.estado] ?? [];
+  const [estado, setEstado] = useState(destinos[0] ?? "");
+  const [motivo, setMotivo] = useState("");
+  return (
+    <form className="panel" onSubmit={(e) => { e.preventDefault(); void hacer(() => api.cambiarEstadoLote(lote.loteId, estado, motivo.trim()), "Estado del lote actualizado"); }}>
+      <h3>Lote {lote.numero} · {TEXTO_ESTADO[lote.estado] ?? lote.estado}</h3>
+      <label>Nuevo estado
+        <select value={estado} onChange={(e) => setEstado(e.target.value)}>
+          {destinos.map((d) => <option key={d} value={d}>{d === "ANULADO" ? "Anulado (error de registro, saldo cero)" : TEXTO_ESTADO[d]}</option>)}
+        </select>
+      </label>
+      <label>Motivo<input value={motivo} onChange={(e) => setMotivo(e.target.value)} autoFocus /></label>
+      <button className="cobrar" disabled={!estado || !motivo.trim()}>Cambiar estado</button>
+      <button type="button" onClick={alCerrar}>Cancelar</button>
+    </form>
+  );
+}
+
+function FormEntrada({ producto, ubicaciones, hacer, alCerrar }: { producto: ResumenProducto; ubicaciones: FilaUbicacion[]; hacer: Hacer; alCerrar: () => void }) {
+  const [numero, setNumero] = useState("");
+  const [vencimiento, setVencimiento] = useState("");
+  const [cantidad, setCantidad] = useState("");
+  const [ubicacionId, setUbicacionId] = useState<number | "">(ubicaciones[0]?.id ?? "");
+  const clave = useClave();
+  const n = Number(cantidad);
+  const valido = numero.trim() !== "" && Number.isInteger(n) && n > 0 && ubicacionId !== "";
+
+  async function enviar(e: FormEvent) {
+    e.preventDefault();
+    const ok = await hacer(
+      () => api.entradaStock({ productoId: producto.productoId, numeroLote: numero.trim(), vencimiento: vencimiento || undefined, ubicacionId: Number(ubicacionId), cantidad: n, claveOperacion: clave.actual() }),
+      "Saldo cargado",
+    );
+    if (ok) clave.renovar();
+  }
+
+  return (
+    <form className="panel" onSubmit={enviar}>
+      <h3>Saldo inicial · {producto.nombre}</h3>
+      <label>Número de lote<input value={numero} onChange={(e) => setNumero(e.target.value)} autoFocus /></label>
+      <label>Vencimiento<input type="date" value={vencimiento} onChange={(e) => setVencimiento(e.target.value)} /></label>
+      <label>Cantidad ({producto.unidadBase})<input value={cantidad} inputMode="numeric" onChange={(e) => setCantidad(e.target.value)} /></label>
+      <label>Ubicación
+        <select value={ubicacionId} onChange={(e) => setUbicacionId(Number(e.target.value))}>
+          {ubicaciones.map((u) => <option key={u.id} value={u.id}>{u.nombre}</option>)}
+        </select>
+      </label>
+      <p className="vacio">Las compras se registran en el módulo de compras. Esto es para cargar lo que ya hay en el estante.</p>
+      <button className="cobrar" disabled={!valido}>Cargar</button>
+      <button type="button" onClick={alCerrar}>Cancelar</button>
+    </form>
+  );
+}
