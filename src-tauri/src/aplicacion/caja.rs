@@ -11,6 +11,24 @@ pub fn abrir_turno(c: &mut Connection, punto_venta_id: i64, usuario_id: i64, ape
         return Err(ErrorApp::Validacion("El efectivo de apertura no puede ser negativo".into()));
     }
     let tx = escritura(c)?;
+    // Se avisa quién lo tiene: el índice único solo diría que el registro ya existe.
+    let abierto = tx
+        .query_row(
+            "SELECT t.usuario_id, u.nombre, strftime('%d/%m/%Y %H:%M', t.abierto_en, '-4 hours'), p.nombre
+             FROM turno_caja t JOIN usuario u ON u.id = t.usuario_id JOIN punto_venta p ON p.id = t.punto_venta_id
+             WHERE t.estado = 'ABIERTO' AND (t.usuario_id = ?1 OR t.punto_venta_id = ?2)
+             ORDER BY t.usuario_id = ?1 DESC LIMIT 1",
+            params![usuario_id, punto_venta_id],
+            |f| Ok((f.get::<_, i64>(0)?, f.get::<_, String>(1)?, f.get::<_, String>(2)?, f.get::<_, String>(3)?)),
+        )
+        .optional()?;
+    if let Some((dueno, nombre, desde, punto)) = abierto {
+        return Err(ErrorApp::Regla(if dueno == usuario_id {
+            format!("Ya tiene un turno abierto en {punto} desde el {desde}")
+        } else {
+            format!("{nombre} tiene un turno abierto en {punto} desde el {desde}. Debe cerrarlo antes de abrir otro")
+        }));
+    }
     tx.execute(
         "INSERT INTO turno_caja(punto_venta_id,usuario_id,abierto_en,apertura_centavos) VALUES (?,?,?,?)",
         params![punto_venta_id, usuario_id, ahora, apertura_centavos],
@@ -200,5 +218,21 @@ mod pruebas {
         let (mut c, turno) = caso();
         c.execute("INSERT INTO usuario(id,nombre) VALUES (2,'otro')", []).unwrap();
         assert_eq!(cerrar_turno(&mut c, turno, 2, 10_300, None, T1).unwrap_err().codigo(), "VALIDACION");
+    }
+
+    #[test]
+    fn el_turno_ya_abierto_dice_quien_lo_tiene() {
+        let mut c = crate::bd::en_memoria().unwrap();
+        inicio::sembrar_minimo(&mut c, "2026-01-01 00:00:00").unwrap();
+        c.execute("UPDATE usuario SET nombre = 'Ana' WHERE id = 1", []).unwrap();
+        abrir_turno(&mut c, 1, 1, 0, "2026-03-02 01:30:00").unwrap();
+
+        // La hora se muestra en la de Bolivia (UTC-4).
+        let propio = abrir_turno(&mut c, 1, 1, 0, "2026-03-02 02:00:00").unwrap_err().to_string();
+        assert_eq!(propio, "Ya tiene un turno abierto en Caja 1 desde el 01/03/2026 21:30");
+
+        // Otro usuario en la misma caja: se nombra a quien lo tiene (se avisa antes de insertar).
+        let ajeno = abrir_turno(&mut c, 1, 2, 0, "2026-03-02 02:00:00").unwrap_err().to_string();
+        assert_eq!(ajeno, "Ana tiene un turno abierto en Caja 1 desde el 01/03/2026 21:30. Debe cerrarlo antes de abrir otro");
     }
 }
