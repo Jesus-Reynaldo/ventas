@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Maestro } from "./ui";
 import { api, bs, mensajeDeError, type DetalleVenta, type FilaUbicacion, type FilaVentaDia, type MedioPago, type PendienteRevision, type UsuarioSesion } from "./api";
 
 function hoyLocal(): string {
@@ -27,34 +28,60 @@ export default function Devoluciones({ yo }: { yo: UsuarioSesion }) {
   useEffect(cargar, [cargar]);
   useEffect(() => { api.mediosDePago().then(setMedios).catch(() => {}); }, []);
 
+  const [sub, setSub] = useState<"ventas" | "revisar">("ventas");
+  const [pendientes, setPendientes] = useState<PendienteRevision[]>([]);
+  const [errorPend, setErrorPend] = useState("");
+  const cargarPendientes = useCallback(() => {
+    if (puedeRevisar) api.pendientesDevolucion().then(setPendientes).catch((e) => setErrorPend(mensajeDeError(e)));
+  }, [puedeRevisar]);
+  useEffect(cargarPendientes, [cargarPendientes]);
+
   return (
-    <div className="venta">
-      <section className="panel">
-        <h2>Ventas del día</h2>
-        <label>Fecha<input type="date" value={fecha} max={hoyLocal()} onChange={(e) => { setFecha(e.target.value); setElegida(null); }} /></label>
-        {error && <p className="error">{error}</p>}
-        {aviso && <p className="exito">{aviso}</p>}
-        {ventas.length === 0 ? <p className="vacio">No hay ventas ese día.</p> : (
-          <ul className="resultados">
-            {ventas.map((v) => (
-              <li key={v.ventaId}>
-                <button onClick={() => { setElegida(v.ventaId); setError(""); setAviso(""); }}>
-                  <span>N.º {v.numero} · {hora(v.fechaHora)} · {v.usuario}</span>
-                  <span>{bs(v.totalCentavos)}</span>
-                  <small>
-                    {v.estado === "ANULADA" ? <span className="chip alerta">Anulada</span> : v.devueltoCentavos > 0 ? <span className="chip aviso">Devuelto {bs(v.devueltoCentavos)}</span> : "Completada"}
-                  </small>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {puedeRevisar && <PorRevisar />}
-      </section>
-      {elegida === null
-        ? <section className="panel"><p className="vacio">Elija una venta para devolver o anular.</p></section>
-        : <Operacion key={elegida} ventaId={elegida} medios={medios} puedeAnular={puedeAnular} alTerminar={(t) => { setAviso(t); cargar(); }} />}
-    </div>
+    <>
+      {puedeRevisar && (
+        <div className="subtabs">
+          <button aria-pressed={sub === "ventas"} onClick={() => setSub("ventas")}>Ventas del día</button>
+          <button aria-pressed={sub === "revisar"} onClick={() => setSub("revisar")}>Por revisar ({pendientes.length})</button>
+        </div>
+      )}
+      {sub === "revisar" ? (
+        <section className="panel">
+          {errorPend && <p className="error" role="alert">{errorPend}</p>}
+          <PorRevisar filas={pendientes} cargar={cargarPendientes} />
+        </section>
+      ) : (
+        <Maestro
+          hayDetalle={elegida !== null}
+          alVolver={() => setElegida(null)}
+          lista={
+            <section className="panel">
+              <h2>Ventas del día</h2>
+              <label>Fecha<input type="date" value={fecha} max={hoyLocal()} onChange={(e) => { setFecha(e.target.value); setElegida(null); }} /></label>
+              {error && <p className="error" role="alert">{error}</p>}
+              {aviso && <p className="exito" role="status">{aviso}</p>}
+              {ventas.length === 0 ? <p className="vacio">No hay ventas ese día. Pruebe con otra fecha.</p> : (
+                <ul className="resultados">
+                  {ventas.map((v) => (
+                    <li key={v.ventaId}>
+                      <button className={elegida === v.ventaId ? "activo" : ""} onClick={() => { setElegida(v.ventaId); setError(""); setAviso(""); }}>
+                        <span>N.º {v.numero} · {hora(v.fechaHora)} · {v.usuario}</span>
+                        <span className="monto">{bs(v.totalCentavos)}</span>
+                        <small>
+                          {v.estado === "ANULADA" ? <span className="badge danger">Anulada</span> : v.devueltoCentavos > 0 ? <span className="badge warning">Devuelto {bs(v.devueltoCentavos)}</span> : "Completada"}
+                        </small>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          }
+          detalle={elegida === null
+            ? <section className="panel"><p className="vacio">Elija una venta para devolver o anular.</p></section>
+            : <Operacion key={elegida} ventaId={elegida} medios={medios} puedeAnular={puedeAnular} alTerminar={(t) => { setAviso(t); cargar(); cargarPendientes(); }} />}
+        />
+      )}
+    </>
   );
 }
 
@@ -112,8 +139,9 @@ function Operacion({ ventaId, medios, puedeAnular, alTerminar }: { ventaId: numb
   return (
     <form className="panel" onSubmit={(e) => void enviar(e, false)}>
       <h2>Venta N.º {c.numero} · {bs(c.totalCentavos)}</h2>
-      <p className="vacio">{c.usuario} · {hora(c.fechaHora)} {anulada && <span className="chip alerta">Anulada</span>}</p>
+      <p className="vacio">{c.usuario} · {hora(c.fechaHora)} {anulada && <span className="badge danger">Anulada</span>}</p>
       <table>
+        <thead><tr><th>Producto</th><th className="num">Importe</th><th>Devolver</th></tr></thead>
         <tbody>
           {d.lineas.map((l) => {
             const quedan = l.cantidad - l.devuelta;
@@ -123,7 +151,7 @@ function Operacion({ ventaId, medios, puedeAnular, alTerminar }: { ventaId: numb
                 <td className="num">{bs(l.netoCentavos)}</td>
                 <td>
                   {!anulada && quedan > 0 && (
-                    <input className="cant" value={cantidades[l.ventaDetalleId] ?? ""} inputMode="numeric" placeholder={`0 a ${quedan}`} title={`Cuántas devuelve (máximo ${quedan})`}
+                    <input className="cant" aria-label={`Cuántas devuelve de ${l.descripcion}`} value={cantidades[l.ventaDetalleId] ?? ""} inputMode="numeric" placeholder={`0 a ${quedan}`} title={`Cuántas devuelve (máximo ${quedan})`}
                       onChange={(e) => setCantidades({ ...cantidades, [l.ventaDetalleId]: e.target.value })} />
                   )}
                 </td>
@@ -149,9 +177,9 @@ function Operacion({ ventaId, medios, puedeAnular, alTerminar }: { ventaId: numb
           {medio && !medio.esEfectivo && <label>Referencia<input value={referencia} onChange={(e) => setReferencia(e.target.value)} /></label>}
           {aDevolver > 0 && <p className="total">Se reembolsan {bs(aDevolver)}</p>}
           {error && <p className="error">{error}</p>}
-          <button className="cobrar" disabled={ocupado || pedidas.length === 0}>Registrar devolución</button>
+          <button className="btn-primary" disabled={ocupado || pedidas.length === 0}>Registrar devolución</button>
           {puedeAnular && sinDevoluciones && (
-            <button type="button" disabled={ocupado} onClick={(e) => void enviar(e, true)}>Anular venta completa</button>
+            <button type="button" className="btn-danger separado" disabled={ocupado} onClick={(e) => void enviar(e, true)}>Anular venta completa</button>
           )}
         </>
       )}
@@ -161,14 +189,11 @@ function Operacion({ ventaId, medios, puedeAnular, alTerminar }: { ventaId: numb
 }
 
 /** Lo devuelto que espera en la ubicación Devoluciones: se reingresa a una ubicación de venta o se da de baja. */
-function PorRevisar() {
-  const [filas, setFilas] = useState<PendienteRevision[]>([]);
+function PorRevisar({ filas, cargar }: { filas: PendienteRevision[]; cargar: () => void }) {
   const [ubicaciones, setUbicaciones] = useState<FilaUbicacion[]>([]);
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
   const [motivos, setMotivos] = useState<Record<string, string>>({});
-  const cargar = useCallback(() => { api.pendientesDevolucion().then(setFilas).catch((e) => setError(mensajeDeError(e))); }, []);
-  useEffect(cargar, [cargar]);
   useEffect(() => { api.listarUbicaciones().then(setUbicaciones).catch(() => {}); }, []);
   const destino = ubicaciones.find((u) => u.permiteVenta);
 
@@ -197,6 +222,7 @@ function PorRevisar() {
       {aviso && <p className="exito">{aviso}</p>}
       {filas.length === 0 ? <p className="vacio">Nada espera revisión.</p> : (
         <table>
+          <thead><tr><th>Producto</th><th>Destino</th></tr></thead>
           <tbody>
             {filas.map((f) => (
               <tr key={`${f.loteId}`}>
@@ -206,8 +232,8 @@ function PorRevisar() {
                 </td>
                 <td>
                   <button disabled={!!f.impedimento || !destino} onClick={() => void accion(f, "reingresar")}>Reingresar{destino ? ` a ${destino.nombre}` : ""}</button>
-                  <input value={motivos[`${f.loteId}`] ?? ""} placeholder="Motivo de la baja" onChange={(e) => setMotivos({ ...motivos, [`${f.loteId}`]: e.target.value })} />
-                  <button onClick={() => void accion(f, "baja")}>Dar de baja</button>
+                  <input aria-label={`Motivo de la baja: ${f.producto}`} value={motivos[`${f.loteId}`] ?? ""} placeholder="Motivo de la baja" onChange={(e) => setMotivos({ ...motivos, [`${f.loteId}`]: e.target.value })} />
+                  <button className="btn-danger" onClick={() => void accion(f, "baja")}>Dar de baja</button>
                 </td>
               </tr>
             ))}

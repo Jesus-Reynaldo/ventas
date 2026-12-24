@@ -13,15 +13,21 @@ import "./App.css";
 
 type Vista = "venta" | "caja" | "productos" | "existencias" | "compras" | "devoluciones" | "usuarios" | "configuracion";
 
-const PESTANAS: { vista: Vista; texto: string; permiso: string }[] = [
-  { vista: "venta", texto: "Venta", permiso: "venta.vender" },
-  { vista: "caja", texto: "Caja", permiso: "caja.turno_propio" },
-  { vista: "productos", texto: "Productos", permiso: "catalogo.ver" },
-  { vista: "existencias", texto: "Existencias", permiso: "stock.ver" },
-  { vista: "devoluciones", texto: "Devoluciones", permiso: "venta.devolver" },
-  { vista: "compras", texto: "Compras", permiso: "compras.registrar" },
-  { vista: "usuarios", texto: "Usuarios", permiso: "usuarios.gestionar" },
-  { vista: "configuracion", texto: "Configuración", permiso: "config.editar" },
+const GRUPOS: { titulo: string; pestanas: { vista: Vista; texto: string; permiso: string }[] }[] = [
+  { titulo: "Mostrador", pestanas: [
+    { vista: "venta", texto: "Venta", permiso: "venta.vender" },
+    { vista: "caja", texto: "Caja", permiso: "caja.turno_propio" },
+    { vista: "devoluciones", texto: "Devoluciones", permiso: "venta.devolver" },
+  ] },
+  { titulo: "Inventario", pestanas: [
+    { vista: "productos", texto: "Productos", permiso: "catalogo.ver" },
+    { vista: "existencias", texto: "Existencias", permiso: "stock.ver" },
+    { vista: "compras", texto: "Compras", permiso: "compras.registrar" },
+  ] },
+  { titulo: "Administración", pestanas: [
+    { vista: "usuarios", texto: "Usuarios", permiso: "usuarios.gestionar" },
+    { vista: "configuracion", texto: "Configuración", permiso: "config.editar" },
+  ] },
 ];
 
 export default function App() {
@@ -50,7 +56,7 @@ export default function App() {
     return () => window.removeEventListener(SESION_PERDIDA, alPerder);
   }, [cargar]);
 
-  if (error) return <main className="container"><p className="error">{error}</p><button onClick={cargar}>Reintentar</button></main>;
+  if (error) return <main className="container"><p className="error" role="alert">{error}</p><button onClick={cargar}>Reintentar</button></main>;
   if (!inicio) return <main className="container"><p className="vacio">Cargando…</p></main>;
   if (!usuario) {
     return <main className="container"><Acceso farmacia={inicio.farmacia} requiereAsistente={inicio.requiereAsistente} alEntrar={setUsuario} /></main>;
@@ -60,27 +66,37 @@ export default function App() {
   }
 
   const permisos = new Set(usuario.permisos);
-  const visibles = PESTANAS.filter((p) => permisos.has(p.permiso));
+  const grupos = GRUPOS.map((g) => ({ ...g, pestanas: g.pestanas.filter((p) => permisos.has(p.permiso)) })).filter((g) => g.pestanas.length > 0);
+  const visibles = grupos.flatMap((g) => g.pestanas);
   const actual = visibles.find((p) => p.vista === vista) ?? visibles[0];
 
   return (
-    <main className="container">
-      <nav>
-        {visibles.map((p) => (
-          <button key={p.vista} className={actual?.vista === p.vista ? "activo" : ""} onClick={() => setVista(p.vista)}>{p.texto}</button>
+    <div className="app">
+      <nav className="lateral" aria-label="Secciones">
+        {grupos.map((g) => (
+          <div className="grupo" key={g.titulo}>
+            <span className="titulo">{g.titulo}</span>
+            {g.pestanas.map((p) => (
+              <button key={p.vista} aria-current={actual?.vista === p.vista ? "page" : undefined} onClick={() => setVista(p.vista)}>{p.texto}</button>
+            ))}
+          </div>
         ))}
-        <span className="usuario">{usuario.nombre} · {usuario.rol}</span>
-        <button onClick={salir}>Salir</button>
+        <div className="pie">
+          <span className="usuario">{usuario.nombre} · {usuario.rol}</span>
+          <button onClick={salir}>Cerrar sesión</button>
+        </div>
       </nav>
+      <main className="contenido">
       {!actual ? <p className="vacio">Su rol no tiene pantallas disponibles.</p>
         : actual.vista === "venta" ? <Venta />
-        : actual.vista === "caja" ? <Caja />
+        : actual.vista === "caja" ? <Caja alIrAVenta={permisos.has("venta.vender") ? () => setVista("venta") : undefined} />
         : actual.vista === "productos" ? <Productos yo={usuario} />
         : actual.vista === "existencias" ? <Existencias yo={usuario} />
         : actual.vista === "compras" ? <Compras yo={usuario} />
         : actual.vista === "devoluciones" ? <Devoluciones yo={usuario} />
         : actual.vista === "usuarios" ? <Usuarios yo={usuario} />
-        : <Configuracion yo={usuario} />}
-    </main>
+        : <Configuracion yo={usuario} alIrAUsuarios={permisos.has("usuarios.gestionar") ? () => setVista("usuarios") : undefined} />}
+      </main>
+    </div>
   );
 }

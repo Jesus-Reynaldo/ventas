@@ -29,11 +29,14 @@ function Login({ farmacia, alEntrar }: { farmacia: string; alEntrar: (u: Usuario
 
   return (
     <form className="panel acceso" onSubmit={enviar}>
-      <h2>{farmacia || "Ventas"}</h2>
+      <header>
+        <h2>{farmacia || "Ventas"}</h2>
+        <p>Sistema de gestión farmacéutica</p>
+      </header>
       <label>Usuario<input value={login} onChange={(e) => setLogin(e.target.value)} autoFocus autoComplete="username" /></label>
       <label>Contraseña<input type="password" value={clave} onChange={(e) => setClave(e.target.value)} autoComplete="current-password" /></label>
-      {error && <p className="error">{error}</p>}
-      <button className="cobrar" disabled={ocupado || !login.trim() || !clave}>Entrar</button>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button className="btn-primary" disabled={ocupado || !login.trim() || !clave}>Entrar</button>
     </form>
   );
 }
@@ -60,20 +63,26 @@ function Asistente({ alEntrar }: { alEntrar: (u: UsuarioSesion) => void }) {
   }
 
   return (
-    <form className="panel acceso" onSubmit={enviar}>
+    <form className="panel acceso ancho" onSubmit={enviar}>
       <h2>Configuración inicial</h2>
+      <div className="dos-campos">
+      <div className="pila">
       <h3>Farmacia</h3>
       <label>Nombre comercial<input {...campo("nombreFarmacia")} autoFocus /></label>
       <label>Dirección<input {...campo("direccion")} /></label>
       <label>Ciudad<input {...campo("ciudad")} /></label>
       <label>Teléfono<input {...campo("telefono")} /></label>
+      </div>
+      <div className="pila">
       <h3>Administrador</h3>
       <label>Nombre completo<input {...campo("nombreAdministrador")} /></label>
       <label>Usuario<input {...campo("login")} autoComplete="username" /></label>
       <label>Contraseña<input type="password" {...campo("clave")} autoComplete="new-password" /></label>
       <label>Repetir contraseña<input type="password" {...campo("repetir")} autoComplete="new-password" /></label>
-      {error && <p className="error">{error}</p>}
-      <button className="cobrar" disabled={ocupado || !f.nombreFarmacia.trim() || !f.nombreAdministrador.trim() || !f.login.trim() || !f.clave}>Crear y entrar</button>
+      </div>
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button className="btn-primary" disabled={ocupado || !f.nombreFarmacia.trim() || !f.nombreAdministrador.trim() || !f.login.trim() || !f.clave}>Crear y entrar</button>
     </form>
   );
 }
@@ -103,8 +112,8 @@ export function CambiarClave({ alCambiar, alSalir }: { alCambiar: (u: UsuarioSes
       <label>Contraseña actual<input type="password" value={actual} onChange={(e) => setActual(e.target.value)} autoFocus autoComplete="current-password" /></label>
       <label>Contraseña nueva<input type="password" value={nueva} onChange={(e) => setNueva(e.target.value)} autoComplete="new-password" /></label>
       <label>Repetir contraseña nueva<input type="password" value={repetir} onChange={(e) => setRepetir(e.target.value)} autoComplete="new-password" /></label>
-      {error && <p className="error">{error}</p>}
-      <button className="cobrar" disabled={ocupado || !actual || !nueva}>Cambiar contraseña</button>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button className="btn-primary" disabled={ocupado || !actual || !nueva}>Cambiar contraseña</button>
       <button type="button" onClick={alSalir}>Salir</button>
     </form>
   );

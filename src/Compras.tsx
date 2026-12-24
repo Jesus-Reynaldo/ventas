@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Maestro } from "./ui";
 import {
   api, aCentavos, bs, mensajeDeError,
   type DetalleCompra, type FilaCompra, type FilaPresentacion, type FilaProducto, type FilaProveedor, type FilaUbicacion, type UsuarioSesion,
@@ -9,6 +10,8 @@ type Modo = { tipo: "ninguno" } | { tipo: "ver"; id: number } | { tipo: "nueva" 
 const TEXTO_DOC: Record<string, string> = { FACTURA: "Factura", NOTA_ENTREGA: "Nota de entrega", OTRO: "Otro" };
 const TEXTO_ESTADO: Record<string, string> = { BORRADOR: "Borrador", CONFIRMADA: "Confirmada", CANCELADA: "Cancelada" };
 
+const BADGE_ESTADO: Record<string, string> = { BORRADOR: "info", CONFIRMADA: "success", CANCELADA: "danger" };
+
 function hoyLocal(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -18,9 +21,9 @@ export default function Compras({ yo }: { yo: UsuarioSesion }) {
   const [seccion, setSeccion] = useState<"compras" | "proveedores">("compras");
   return (
     <>
-      <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
-        <button className={seccion === "compras" ? "activo" : ""} onClick={() => setSeccion("compras")}>Compras</button>
-        <button className={seccion === "proveedores" ? "activo" : ""} onClick={() => setSeccion("proveedores")}>Proveedores</button>
+      <div className="subtabs">
+        <button aria-pressed={seccion === "compras"} onClick={() => setSeccion("compras")}>Compras</button>
+        <button aria-pressed={seccion === "proveedores"} onClick={() => setSeccion("proveedores")}>Proveedores</button>
       </div>
       {seccion === "compras" ? <ListaCompras yo={yo} /> : <Proveedores />}
     </>
@@ -49,57 +52,59 @@ function ListaCompras({ yo }: { yo: UsuarioSesion }) {
 
   const terminado = (id: number, texto: string) => { setAviso(texto); setError(""); cargar(); setModo({ tipo: "ver", id }); };
 
-  return (
-    <div className="venta">
-      <section className="panel">
-        <h2>Compras</h2>
-        <button onClick={() => { setModo({ tipo: "nueva" }); setAviso(""); setError(""); }}>Nueva compra</button>
-        {error && <p className="error">{error}</p>}
-        {aviso && <p className="exito">{aviso}</p>}
-        {compras.length === 0 ? <p className="vacio">Todavía no hay compras.</p> : (
-          <ul className="resultados">
-            {compras.map((c) => (
-              <li key={c.compraId}>
-                <button onClick={() => { setModo({ tipo: "ver", id: c.compraId }); setAviso(""); setError(""); }}>
-                  <span>{c.proveedor} · {TEXTO_DOC[c.docTipo]} {c.docNumero}</span>
-                  <span>{bs(c.totalCentavos)}</span>
-                  <small>{c.docFecha} <span className={`chip ${c.estado === "BORRADOR" ? "aviso" : c.estado === "CANCELADA" ? "alerta" : ""}`}>{TEXTO_ESTADO[c.estado]}</span></small>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+  // Los formularios usan todo el ancho; la lista y el detalle van juntos.
+  if (modo.tipo === "nueva") {
+    return <FormCompra key="nueva" inicial={null} proveedores={proveedores} alGuardar={(id) => terminado(id, "Borrador guardado")} alCerrar={() => setModo({ tipo: "ninguno" })} />;
+  }
+  if (modo.tipo === "editar") {
+    return <Cargando id={modo.id}>{(d) => <FormCompra key={`e${modo.id}`} inicial={d} proveedores={proveedores} alGuardar={(id) => terminado(id, "Borrador guardado")} alCerrar={() => setModo({ tipo: "ver", id: modo.id })} />}</Cargando>;
+  }
+  if (modo.tipo === "recibir") {
+    return <Cargando id={modo.id}>{(d) => <Recepcion key={`r${modo.id}`} d={d} ubicaciones={ubicaciones} alConfirmar={() => terminado(modo.id, "Compra confirmada: la mercadería ya está en existencias")} alCerrar={() => setModo({ tipo: "ver", id: modo.id })} />}</Cargando>;
+  }
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-        {modo.tipo === "ninguno" && <section className="panel"><p className="vacio">Elija una compra o cree una nueva.</p></section>}
-        {modo.tipo === "nueva" && (
-          <FormCompra key="nueva" inicial={null} proveedores={proveedores} alGuardar={(id) => terminado(id, "Borrador guardado")} alCerrar={() => setModo({ tipo: "ninguno" })} />
-        )}
-        {modo.tipo === "editar" && (
-          <Cargando id={modo.id}>{(d) => <FormCompra key={`e${modo.id}`} inicial={d} proveedores={proveedores} alGuardar={(id) => terminado(id, "Borrador guardado")} alCerrar={() => setModo({ tipo: "ver", id: modo.id })} />}</Cargando>
-        )}
-        {modo.tipo === "recibir" && (
-          <Cargando id={modo.id}>{(d) => <Recepcion key={`r${modo.id}`} d={d} ubicaciones={ubicaciones} alConfirmar={() => terminado(modo.id, "Compra confirmada: la mercadería ya está en existencias")} alCerrar={() => setModo({ tipo: "ver", id: modo.id })} />}</Cargando>
-        )}
-        {modo.tipo === "ver" && (
-          <Cargando id={modo.id} refrescar={compras}>
-            {(d) => (
-              <Vista
-                d={d}
-                puedeConfirmar={puedeConfirmar}
-                alEditar={() => setModo({ tipo: "editar", id: modo.id })}
-                alRecibir={() => setModo({ tipo: "recibir", id: modo.id })}
-                alCancelar={async () => {
-                  if (!window.confirm("¿Cancelar este borrador?")) return;
-                  try { await api.cancelarCompra(modo.id); terminado(modo.id, "Compra cancelada"); } catch (e) { setError(mensajeDeError(e)); }
-                }}
-              />
-            )}
-          </Cargando>
-        )}
-      </div>
-    </div>
+  return (
+    <Maestro
+      hayDetalle={modo.tipo === "ver"}
+      alVolver={() => setModo({ tipo: "ninguno" })}
+      lista={
+        <section className="panel">
+          <h2>Compras</h2>
+          <button className={modo.tipo === "ninguno" ? "btn-primary" : ""} onClick={() => { setModo({ tipo: "nueva" }); setAviso(""); setError(""); }}>Nueva compra</button>
+          {error && <p className="error" role="alert">{error}</p>}
+          {aviso && <p className="exito" role="status">{aviso}</p>}
+          {compras.length === 0 ? <p className="vacio">Todavía no hay compras. Cree la primera con «Nueva compra».</p> : (
+            <ul className="resultados">
+              {compras.map((c) => (
+                <li key={c.compraId}>
+                  <button className={modo.tipo === "ver" && modo.id === c.compraId ? "activo" : ""} onClick={() => { setModo({ tipo: "ver", id: c.compraId }); setAviso(""); setError(""); }}>
+                    <span>{c.proveedor} · {TEXTO_DOC[c.docTipo]} {c.docNumero}</span>
+                    <span className="monto">{bs(c.totalCentavos)}</span>
+                    <small>{c.docFecha} <span className={`badge ${BADGE_ESTADO[c.estado]}`}>{TEXTO_ESTADO[c.estado]}</span></small>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      }
+      detalle={modo.tipo !== "ver" ? <section className="panel"><p className="vacio">Elija una compra o cree una nueva.</p></section> : (
+        <Cargando id={modo.id} refrescar={compras}>
+          {(d) => (
+            <Vista
+              d={d}
+              puedeConfirmar={puedeConfirmar}
+              alEditar={() => setModo({ tipo: "editar", id: modo.id })}
+              alRecibir={() => setModo({ tipo: "recibir", id: modo.id })}
+              alCancelar={async () => {
+                if (!window.confirm("¿Cancelar este borrador?")) return;
+                try { await api.cancelarCompra(modo.id); terminado(modo.id, "Compra cancelada"); } catch (e) { setError(mensajeDeError(e)); }
+              }}
+            />
+          )}
+        </Cargando>
+      )}
+    />
   );
 }
 
@@ -124,10 +129,11 @@ function Vista({ d, puedeConfirmar, alEditar, alRecibir, alCancelar }: { d: Deta
       <h2>{c.proveedor}</h2>
       <p>
         {TEXTO_DOC[c.docTipo]} {c.docNumero}{c.docAutorizacion && <> · Aut. {c.docAutorizacion}</>} · {c.docFecha} · {c.condicion === "CREDITO" ? `Crédito hasta ${c.pagarHasta}` : "Contado"}
-        {" "}<span className="chip">{TEXTO_ESTADO[c.estado]}</span>
+        {" "}<span className={`badge ${BADGE_ESTADO[c.estado]}`}>{TEXTO_ESTADO[c.estado]}</span>
       </p>
       {c.observacion && <p className="vacio">{c.observacion}</p>}
       <table>
+        <thead><tr><th>Producto</th><th className="num">Costo neto</th></tr></thead>
         <tbody>
           {d.lineas.map((l) => (
             <tr key={l.linea}>
@@ -136,7 +142,7 @@ function Vista({ d, puedeConfirmar, alEditar, alRecibir, alCancelar }: { d: Deta
                 <small>
                   {l.cantidad} × {l.presentacion}{l.bonificacion > 0 && ` + ${l.bonificacion} de regalo`} = {l.cantidadBase} {l.unidadBase}
                   {l.lotes.map((x) => <span key={x.numero}><br />Lote {x.numero}{x.vencimiento && ` (vence ${x.vencimiento})`}: {x.cantidadBase} · {bs(x.costoCentavos)} · {x.ubicacion}</span>)}
-                  {l.excepcionMotivo && <><br />Excepción: {l.excepcionMotivo}</>}
+                  {l.excepcionMotivo && <><br /><span className="badge warning">Excepción</span> {l.excepcionMotivo}</>}
                 </small>
               </td>
               <td className="num">{bs(l.costoNetoCentavos)}</td>
@@ -148,8 +154,8 @@ function Vista({ d, puedeConfirmar, alEditar, alRecibir, alCancelar }: { d: Deta
       {c.estado === "BORRADOR" && (
         <>
           <button onClick={alEditar}>Editar</button>
-          {puedeConfirmar && <button className="cobrar" onClick={alRecibir}>Recibir y confirmar</button>}
-          <button onClick={alCancelar}>Cancelar borrador</button>
+          {puedeConfirmar && <button className="btn-primary" onClick={alRecibir}>Recibir y confirmar</button>}
+          <button className="btn-danger separado" onClick={alCancelar}>Cancelar borrador</button>
         </>
       )}
     </section>
@@ -222,6 +228,7 @@ function FormCompra({ inicial, proveedores, alGuardar, alCerrar }: { inicial: De
   return (
     <form className="panel" onSubmit={enviar}>
       <h2>{c ? "Editar borrador" : "Nueva compra"}</h2>
+      <div className="dos-campos">
       <label>Proveedor
         <select value={proveedorId} onChange={(e) => setProveedorId(Number(e.target.value))}>
           {proveedores.length === 0 && <option value={0}>Primero cree un proveedor</option>}
@@ -246,32 +253,37 @@ function FormCompra({ inicial, proveedores, alGuardar, alCerrar }: { inicial: De
       </label>
       {condicion === "CREDITO" && <label>Pagar hasta<input type="date" value={pagarHasta} onChange={(e) => setPagarHasta(e.target.value)} /></label>}
       <label>Observación (opcional)<input value={observacion} onChange={(e) => setObservacion(e.target.value)} /></label>
+      </div>
 
       <h3>Productos</h3>
       <SelectorPresentacion alElegir={(pr, nombre) => setLineas([...lineas, { presentacionId: pr.presentacionId, etiqueta: `${nombre} · ${pr.nombre}`, cantidad: "1", bonificacion: "0", bruto: "", descuento: "0" }])} />
       {lineas.length === 0 ? <p className="vacio">Busque un producto para agregarlo.</p> : (
+        <div className="tabla">
         <table>
+          <thead><tr><th>Producto</th><th>Cant.</th><th>Regalo</th><th>Costo (Bs)</th><th>Desc. (Bs)</th><th className="num">Neto</th><th /></tr></thead>
           <tbody>
             {lineas.map((l, i) => (
               <tr key={i}>
                 <td>{l.etiqueta}</td>
-                <td><input className="cant" value={l.cantidad} inputMode="numeric" onChange={(e) => cambia(i, "cantidad", e.target.value)} title="Cantidad" /></td>
-                <td><input className="cant" value={l.bonificacion} inputMode="numeric" onChange={(e) => cambia(i, "bonificacion", e.target.value)} title="Bonificadas (regalo)" /></td>
-                <td><input className="cant" value={l.bruto} inputMode="decimal" placeholder="Costo" onChange={(e) => cambia(i, "bruto", e.target.value)} title="Costo total de la línea (Bs)" /></td>
-                <td><input className="cant" value={l.descuento} inputMode="decimal" onChange={(e) => cambia(i, "descuento", e.target.value)} title="Descuento (Bs)" /></td>
+                <td><input className="cant" value={l.cantidad} inputMode="numeric" onChange={(e) => cambia(i, "cantidad", e.target.value)} title="Cantidad" aria-label={`Cantidad: ${l.etiqueta}`} /></td>
+                <td><input className="cant" value={l.bonificacion} inputMode="numeric" onChange={(e) => cambia(i, "bonificacion", e.target.value)} title="Bonificadas (regalo)" aria-label={`Bonificadas (regalo): ${l.etiqueta}`} /></td>
+                <td><input className="cant" value={l.bruto} inputMode="decimal" placeholder="Costo" onChange={(e) => cambia(i, "bruto", e.target.value)} title="Costo total de la línea (Bs)" aria-label={`Costo total de la línea (Bs): ${l.etiqueta}`} /></td>
+                <td><input className="cant" value={l.descuento} inputMode="decimal" onChange={(e) => cambia(i, "descuento", e.target.value)} title="Descuento (Bs)" aria-label={`Descuento (Bs): ${l.etiqueta}`} /></td>
                 <td className="num">{bs(neto(l))}</td>
-                <td><button type="button" onClick={() => setLineas(lineas.filter((_, j) => j !== i))}>Quitar</button></td>
+                <td><button type="button" className="btn-secondary btn-sm" onClick={() => setLineas(lineas.filter((_, j) => j !== i))}>Quitar</button></td>
               </tr>
             ))}
           </tbody>
         </table>
+        </div>
       )}
-      {lineas.length > 0 && <p className="vacio">Columnas: cantidad · bonificadas (regalo) · costo total de la línea · descuento · neto.</p>}
       <p className="total">Suma de líneas {bs(suma)}</p>
       <label>Total que dice el documento (Bs; vacío = la suma)<input value={totalDoc} inputMode="decimal" onChange={(e) => setTotalDoc(e.target.value)} placeholder={aBs(suma)} /></label>
       {error && <p className="error">{error}</p>}
-      <button className="cobrar" disabled={ocupado || !docNumero.trim() || lineas.length === 0}>Guardar borrador</button>
-      <button type="button" onClick={alCerrar}>Cancelar</button>
+      <div className="fila">
+        <button className="btn-primary" disabled={ocupado || !docNumero.trim() || lineas.length === 0}>Guardar borrador</button>
+        <button type="button" onClick={alCerrar}>Cancelar</button>
+      </div>
     </form>
   );
 }
@@ -296,7 +308,7 @@ function SelectorPresentacion({ alElegir }: { alElegir: (p: FilaPresentacion, no
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <input value={texto} onChange={(e) => { setTexto(e.target.value); setAbierto(null); }} placeholder="Buscar producto por nombre, código o código de barras" />
+      <input aria-label="Buscar producto" value={texto} onChange={(e) => { setTexto(e.target.value); setAbierto(null); }} placeholder="Buscar producto por nombre, código o código de barras" />
       {!abierto && productos.length > 0 && (
         <ul className="resultados" style={{ maxHeight: "12rem" }}>
           {productos.map((p) => <li key={p.productoId}><button type="button" onClick={() => void abrir(p)}><span>{p.nombre}</span><span>{p.codigoInterno}</span></button></li>)}
@@ -354,7 +366,8 @@ function Recepcion({ d, ubicaciones, alConfirmar, alCerrar }: { d: DetalleCompra
         const lista = lotes[l.linea];
         const suma = lista.reduce((a, x) => a + (Number(x.cantidad) || 0), 0);
         return (
-          <div key={l.linea} style={{ borderTop: "1px solid #d9e2ec", paddingTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
+          <div key={l.linea} className="pila">
+            <hr />
             <b>{l.producto}</b>
             <small>{l.cantidad} × {l.presentacion}{l.bonificacion > 0 && ` + ${l.bonificacion} de regalo`} = {l.cantidadBase} {l.unidadBase} · {bs(l.costoNetoCentavos)}</small>
             <label>Ubicación
@@ -363,14 +376,14 @@ function Recepcion({ d, ubicaciones, alConfirmar, alCerrar }: { d: DetalleCompra
               </select>
             </label>
             {lista.map((x, i) => (
-              <div key={i} style={{ display: "flex", gap: 6 }}>
-                <input value={x.numero} placeholder="Lote" onChange={(e) => cambia(l.linea, i, "numero", e.target.value)} />
-                <input type="date" value={x.vencimiento} title={l.manejaVencimiento ? "Vencimiento (obligatorio)" : "Vencimiento"} onChange={(e) => cambia(l.linea, i, "vencimiento", e.target.value)} />
-                <input className="cant" value={x.cantidad} inputMode="numeric" title={`Cantidad en ${l.unidadBase}`} onChange={(e) => cambia(l.linea, i, "cantidad", e.target.value)} />
+              <div key={i} className="fila fin">
+                <label>Lote<input value={x.numero} onChange={(e) => cambia(l.linea, i, "numero", e.target.value)} /></label>
+                <label>{l.manejaVencimiento ? "Vencimiento (obligatorio)" : "Vencimiento"}<input type="date" value={x.vencimiento} onChange={(e) => cambia(l.linea, i, "vencimiento", e.target.value)} /></label>
+                <label>Cantidad ({l.unidadBase})<input className="cant" value={x.cantidad} inputMode="numeric" onChange={(e) => cambia(l.linea, i, "cantidad", e.target.value)} /></label>
                 {lista.length > 1 && <button type="button" onClick={() => setLotes({ ...lotes, [l.linea]: lista.filter((_, j) => j !== i) })}>Quitar</button>}
               </div>
             ))}
-            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <div className="fila">
               <button type="button" onClick={() => setLotes({ ...lotes, [l.linea]: [...lista, { numero: "", vencimiento: "", cantidad: "" }] })}>Otro lote</button>
               <small className={suma === l.cantidadBase ? "exito" : "error"}>Suman {suma} de {l.cantidadBase} {l.unidadBase}</small>
             </div>
@@ -381,8 +394,10 @@ function Recepcion({ d, ubicaciones, alConfirmar, alCerrar }: { d: DetalleCompra
         <input value={motivo} onChange={(e) => setMotivo(e.target.value)} />
       </label>
       {error && <p className="error">{error}</p>}
-      <button className="cobrar" disabled={ocupado || ubicaciones.length === 0}>Confirmar y recibir</button>
-      <button type="button" onClick={alCerrar}>Volver</button>
+      <div className="fila">
+        <button className="btn-primary" disabled={ocupado || ubicaciones.length === 0}>Confirmar y recibir</button>
+        <button type="button" onClick={alCerrar}>Volver</button>
+      </div>
     </form>
   );
 }
@@ -422,18 +437,19 @@ function Proveedores() {
   const campo = (k: keyof typeof f) => ({ value: f[k], onChange: (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value }) });
 
   return (
-    <div className="venta">
+    <div className="dos">
       <section className="panel">
         <h2>Proveedores</h2>
-        <label style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <label className="casilla">
           <input type="checkbox" checked={inactivos} onChange={(e) => setInactivos(e.target.checked)} /> Ver también los inactivos
         </label>
         {lista.length === 0 ? <p className="vacio">No hay proveedores.</p> : (
           <table>
+            <thead><tr><th>Proveedor</th><th /></tr></thead>
             <tbody>
               {lista.map((p) => (
-                <tr key={p.proveedorId} style={p.activo ? undefined : { opacity: 0.55 }}>
-                  <td>{p.nombre}<br /><small>{[p.nit && `NIT ${p.nit}`, p.telefono, p.email].filter(Boolean).join(" · ") || "sin datos de contacto"}</small></td>
+                <tr key={p.proveedorId} className={p.activo ? undefined : "inactivo"}>
+                  <td>{p.nombre}{!p.activo && <span className="badge danger">inactivo</span>}<br /><small>{[p.nit && `NIT ${p.nit}`, p.telefono, p.email].filter(Boolean).join(" · ") || "sin datos de contacto"}</small></td>
                   <td>
                     <button onClick={() => editar(p)}>Editar</button>{" "}
                     <button onClick={async () => { try { await api.cambiarActivoProveedor(p.proveedorId, !p.activo); cargar(); } catch (err) { setError(mensajeDeError(err)); } }}>{p.activo ? "Desactivar" : "Activar"}</button>
@@ -452,7 +468,7 @@ function Proveedores() {
         <label>Correo (opcional)<input {...campo("email")} /></label>
         {error && <p className="error">{error}</p>}
         {aviso && <p className="exito">{aviso}</p>}
-        <button className="cobrar" disabled={!f.nombre.trim()}>{editando ? "Guardar" : "Crear proveedor"}</button>
+        <button className="btn-primary" disabled={!f.nombre.trim()}>{editando ? "Guardar" : "Crear proveedor"}</button>
         {editando && <button type="button" onClick={() => editar(null)}>Cancelar</button>}
       </form>
     </div>

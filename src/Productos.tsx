@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Dialogo, Maestro } from "./ui";
 import { api, aCentavos, bs, mensajeDeError, type FilaPresentacion, type FilaProducto, type UsuarioSesion } from "./api";
 
 type Mensaje = { tipo: "error" | "exito"; texto: string } | null;
@@ -20,36 +21,39 @@ export default function Productos({ yo }: { yo: UsuarioSesion }) {
   const elegido = productos.find((p) => p.productoId === elegidoId) ?? null;
 
   return (
-    <div className="venta">
-      <section className="panel">
-        <h2>Productos</h2>
-        <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Nombre, código o código de barras" />
-        <label style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <input type="checkbox" checked={inactivos} onChange={(e) => setInactivos(e.target.checked)} /> Ver también los inactivos
-        </label>
-        {puedeEditar && <button onClick={() => { setNuevo(true); setElegidoId(null); }}>Nuevo producto</button>}
-        {error && <p className="error">{error}</p>}
-        {productos.length === 0 ? <p className="vacio">No hay productos.</p> : (
-          <ul className="resultados">
-            {productos.map((p) => (
-              <li key={p.productoId}>
-                <button className={elegidoId === p.productoId ? "activo" : ""} onClick={() => { setElegidoId(p.productoId); setNuevo(false); }}>
-                  <span>{p.nombre}</span>
-                  <span>{p.precioBaseCentavos !== null ? bs(p.precioBaseCentavos) : "sin precio"}</span>
-                  <small>{p.codigoInterno}{!p.activo && <span className="chip alerta"> inactivo</span>}{p.controlado && <span className="chip"> controlado</span>}</small>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-        {nuevo && puedeEditar && <FormNuevo alCrear={() => { setNuevo(false); cargar(); }} alCerrar={() => setNuevo(false)} />}
-        {!nuevo && !elegido && <section className="panel"><p className="vacio">Elija un producto para ver y editar sus datos.</p></section>}
-        {!nuevo && elegido && <Detalle key={elegido.productoId} p={elegido} yo={yo} alCambiar={cargar} />}
-      </div>
-    </div>
+    <Maestro
+      hayDetalle={nuevo || !!elegido}
+      alVolver={() => { setNuevo(false); setElegidoId(null); }}
+      lista={
+        <section className="panel">
+          <h2>Productos</h2>
+          <input value={texto} onChange={(e) => setTexto(e.target.value)} aria-label="Buscar producto" placeholder="Nombre, código o código de barras" />
+          <label className="casilla">
+            <input type="checkbox" checked={inactivos} onChange={(e) => setInactivos(e.target.checked)} /> Ver también los inactivos
+          </label>
+          {puedeEditar && <button className={!nuevo && !elegido ? "btn-primary" : ""} onClick={() => { setNuevo(true); setElegidoId(null); }}>Nuevo producto</button>}
+          {error && <p className="error" role="alert">{error}</p>}
+          {productos.length === 0 ? <p className="vacio">{texto.trim() ? `No encontramos «${texto.trim()}». Pruebe con otra palabra.` : "No hay productos."}</p> : (
+            <ul className="resultados">
+              {productos.map((p) => (
+                <li key={p.productoId}>
+                  <button className={elegidoId === p.productoId ? "activo" : ""} onClick={() => { setElegidoId(p.productoId); setNuevo(false); }}>
+                    <span>{p.nombre}</span>
+                    <span className="monto">{p.precioBaseCentavos !== null ? bs(p.precioBaseCentavos) : "sin precio"}</span>
+                    <small>{p.codigoInterno}{!p.activo && <span className="badge danger">inactivo</span>}{p.controlado && <span className="badge">controlado</span>}</small>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      }
+      detalle={
+        nuevo && puedeEditar ? <FormNuevo alCrear={() => { setNuevo(false); cargar(); }} alCerrar={() => setNuevo(false)} />
+          : elegido ? <Detalle key={elegido.productoId} p={elegido} yo={yo} alCambiar={cargar} />
+          : <section className="panel"><p className="vacio">Elija un producto para ver y editar sus datos.</p></section>
+      }
+    />
   );
 }
 
@@ -61,6 +65,9 @@ function Detalle({ p, yo, alCambiar }: { p: FilaProducto; yo: UsuarioSesion; alC
   const [dias, setDias] = useState(String(p.diasAlertaVenc));
   const [presentaciones, setPresentaciones] = useState<FilaPresentacion[]>([]);
   const [msg, setMsg] = useState<Mensaje>(null);
+  const [dialogo, setDialogo] = useState<{ tipo: "precio" | "codigo"; pr: FilaPresentacion } | { tipo: "presentacion" } | null>(null);
+  const abrir = (d: NonNullable<typeof dialogo>) => { setMsg(null); setDialogo(d); };
+  const cerrar = () => { setMsg(null); setDialogo(null); };
 
   const cargarPresentaciones = useCallback(() => {
     api.presentacionesProducto(p.productoId).then(setPresentaciones).catch((e) => setMsg({ tipo: "error", texto: mensajeDeError(e) }));
@@ -85,71 +92,103 @@ function Detalle({ p, yo, alCambiar }: { p: FilaProducto; yo: UsuarioSesion; alC
   return (
     <>
       <form className="panel" onSubmit={(e: FormEvent) => { e.preventDefault(); void hacer(() => api.editarProducto(p.productoId, p.version, nombre.trim(), nMin, nDias), "Producto guardado", true); }}>
-        <h2>{p.nombre}</h2>
-        <p className="vacio">{p.codigoInterno} · unidad base: {p.unidadBase} · categoría: {p.categoria}{!p.activo && " · INACTIVO"}</p>
-        <label>Nombre<input value={nombre} onChange={(e) => setNombre(e.target.value)} disabled={!puedeEditar} /></label>
+        <h2>{p.nombre}{!p.activo && <span className="badge danger">inactivo</span>}</h2>
+        <p className="vacio">{p.codigoInterno} · unidad base: {p.unidadBase} · categoría: {p.categoria}</p>
+        <div className="dos-campos">
+        <label className="fila-completa">Nombre<input value={nombre} onChange={(e) => setNombre(e.target.value)} disabled={!puedeEditar} /></label>
         <label>Stock mínimo ({p.unidadBase}; 0 = sin alerta)<input value={minimo} inputMode="numeric" onChange={(e) => setMinimo(e.target.value)} disabled={!puedeEditar} /></label>
         <label>Avisar vencimiento con (días)<input value={dias} inputMode="numeric" onChange={(e) => setDias(e.target.value)} disabled={!puedeEditar} /></label>
-        {msg && <p className={msg.tipo}>{msg.texto}</p>}
-        {puedeEditar && (
-          <>
-            <button className="cobrar" disabled={!datosValidos || sinCambios}>Guardar</button>
-            <button type="button" onClick={() => void hacer(() => api.cambiarActivoProducto(p.productoId, !p.activo), p.activo ? "Producto desactivado" : "Producto activado", true)}>
-              {p.activo ? "Desactivar producto" : "Activar producto"}
-            </button>
-          </>
-        )}
+        </div>
+        {msg && !dialogo && <p className={msg.tipo} role={msg.tipo === "error" ? "alert" : "status"}>{msg.texto}</p>}
+        {puedeEditar && <div className="acciones"><button className="btn-primary" disabled={!datosValidos || sinCambios}>Guardar cambios</button></div>}
       </form>
 
       <section className="panel">
         <h3>Presentaciones y precios</h3>
-        <table>
-          <tbody>
-            {presentaciones.map((pr) => (
-              <FilaPres key={pr.presentacionId} pr={pr} puedeEditar={puedeEditar} puedePrecios={puedePrecios} hacer={hacer} />
-            ))}
-          </tbody>
-        </table>
-        {puedeEditar && <NuevaPresentacion productoId={p.productoId} unidad={p.unidadBase} hacer={hacer} />}
+        <div className="tabla">
+          <table>
+            <thead><tr><th>Presentación</th><th className="num">Precio</th><th /></tr></thead>
+            <tbody>
+              {presentaciones.map((pr) => (
+                <tr key={pr.presentacionId}>
+                  <td>
+                    {pr.nombre}{pr.factor > 1 && <small> (x{pr.factor})</small>}<br />
+                    <small>{pr.codigos.length ? pr.codigos.join(", ") : "sin código de barras"}</small>
+                  </td>
+                  <td className="num">{pr.precioCentavos !== null ? bs(pr.precioCentavos) : "—"}</td>
+                  <td>
+                    <div className="acciones">
+                      {puedePrecios && <button className="btn-secondary btn-sm" onClick={() => abrir({ tipo: "precio", pr })}>Cambiar precio</button>}
+                      {puedeEditar && <button className="btn-secondary btn-sm" onClick={() => abrir({ tipo: "codigo", pr })}>Agregar código</button>}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {puedeEditar && <button onClick={() => abrir({ tipo: "presentacion" })}>Nueva presentación</button>}
       </section>
+
+      {puedeEditar && (
+        <section className={`panel ${p.activo ? "zona-peligro" : ""}`}>
+          <h3>{p.activo ? "Zona de peligro" : "Producto inactivo"}</h3>
+          <p className="vacio">{p.activo ? "Al desactivarlo, el producto deja de usarse sin borrar su historial." : "Actívelo para volver a usarlo."}</p>
+          <button className={p.activo ? "btn-danger" : "btn-secondary"} onClick={() => void hacer(() => api.cambiarActivoProducto(p.productoId, !p.activo), p.activo ? "Producto desactivado" : "Producto activado", true)}>
+            {p.activo ? "Desactivar producto" : "Activar producto"}
+          </button>
+        </section>
+      )}
+
+      {dialogo?.tipo === "presentacion" && (
+        <Dialogo titulo="Nueva presentación" alCerrar={cerrar}>
+          <NuevaPresentacion productoId={p.productoId} unidad={p.unidadBase} hacer={hacer} msg={msg} alCerrar={cerrar} alTerminar={() => setDialogo(null)} />
+        </Dialogo>
+      )}
+      {(dialogo?.tipo === "precio" || dialogo?.tipo === "codigo") && (
+        <Dialogo titulo={dialogo.tipo === "precio" ? "Cambiar precio" : "Agregar código de barras"} alCerrar={cerrar}>
+          <FormDato tipo={dialogo.tipo} pr={dialogo.pr} hacer={hacer} msg={msg} alCerrar={cerrar} alTerminar={() => setDialogo(null)} />
+        </Dialogo>
+      )}
     </>
   );
 }
 
 type Hacer = (op: () => Promise<unknown>, exito: string, refrescarLista?: boolean) => Promise<boolean>;
 
-function FilaPres({ pr, puedeEditar, puedePrecios, hacer }: { pr: FilaPresentacion; puedeEditar: boolean; puedePrecios: boolean; hacer: Hacer }) {
-  const [precio, setPrecio] = useState("");
-  const [codigo, setCodigo] = useState("");
-  const centavos = aCentavos(precio);
+interface PropsDialogo { hacer: Hacer; msg: Mensaje; alCerrar: () => void; alTerminar: () => void }
+
+function FormDato({ tipo, pr, hacer, msg, alCerrar, alTerminar }: PropsDialogo & { tipo: "precio" | "codigo"; pr: FilaPresentacion }) {
+  const [valor, setValor] = useState("");
+  const centavos = aCentavos(valor);
+  const esPrecio = tipo === "precio";
+  const valido = esPrecio ? !!centavos : valor.trim() !== "";
+
+  async function enviar(e: FormEvent) {
+    e.preventDefault();
+    if (!valido) return;
+    const ok = esPrecio
+      ? await hacer(() => api.cambiarPrecio(pr.presentacionId, centavos!), "Precio actualizado", true)
+      : await hacer(() => api.nuevoCodigoBarras(pr.presentacionId, valor.trim()), "Código agregado", true);
+    if (ok) alTerminar();
+  }
+
   return (
-    <tr>
-      <td>
-        {pr.nombre}{pr.factor > 1 && <small> (x{pr.factor})</small>}<br />
-        <small>{pr.codigos.length ? pr.codigos.join(", ") : "sin código de barras"}</small>
-      </td>
-      <td className="num">{pr.precioCentavos !== null ? bs(pr.precioCentavos) : "—"}</td>
-      <td>
-        {puedePrecios && (
-          <span style={{ display: "inline-flex", gap: 4 }}>
-            <input value={precio} onChange={(e) => setPrecio(e.target.value)} placeholder="Nuevo precio" inputMode="decimal" style={{ width: "7rem" }} />
-            <button disabled={!centavos} onClick={async () => { if (centavos && await hacer(() => api.cambiarPrecio(pr.presentacionId, centavos), "Precio actualizado", true)) setPrecio(""); }}>Cambiar</button>
-          </span>
-        )}
-      </td>
-      <td>
-        {puedeEditar && (
-          <span style={{ display: "inline-flex", gap: 4 }}>
-            <input value={codigo} onChange={(e) => setCodigo(e.target.value)} placeholder="Código de barras" style={{ width: "9rem" }} />
-            <button disabled={!codigo.trim()} onClick={async () => { if (await hacer(() => api.nuevoCodigoBarras(pr.presentacionId, codigo.trim()), "Código agregado", true)) setCodigo(""); }}>Agregar</button>
-          </span>
-        )}
-      </td>
-    </tr>
+    <form className="panel" onSubmit={enviar}>
+      <h3>{esPrecio ? "Cambiar precio" : "Agregar código de barras"} · {pr.nombre}</h3>
+      <label>{esPrecio ? "Nuevo precio (Bs)" : "Código de barras"}
+        <input data-autofocus value={valor} inputMode={esPrecio ? "decimal" : undefined} onChange={(e) => setValor(e.target.value)} />
+      </label>
+      {msg?.tipo === "error" && <p className="error" role="alert">{msg.texto}</p>}
+      <div className="fila">
+        <button className="btn-primary" disabled={!valido}>{esPrecio ? "Cambiar precio" : "Agregar código"}</button>
+        <button type="button" onClick={alCerrar}>Cancelar</button>
+      </div>
+    </form>
   );
 }
 
-function NuevaPresentacion({ productoId, unidad, hacer }: { productoId: number; unidad: string; hacer: Hacer }) {
+function NuevaPresentacion({ productoId, unidad, hacer, msg, alCerrar, alTerminar }: PropsDialogo & { productoId: number; unidad: string }) {
   const [nombre, setNombre] = useState("");
   const [factor, setFactor] = useState("");
   const [precio, setPrecio] = useState("");
@@ -159,14 +198,18 @@ function NuevaPresentacion({ productoId, unidad, hacer }: { productoId: number; 
 
   return (
     <form
-      onSubmit={async (e) => { e.preventDefault(); if (centavos && await hacer(() => api.nuevaPresentacion(productoId, nombre.trim(), n, centavos), "Presentación agregada", true)) { setNombre(""); setFactor(""); setPrecio(""); } }}
-      style={{ display: "flex", flexDirection: "column", gap: 8 }}
+      className="panel"
+      onSubmit={async (e) => { e.preventDefault(); if (centavos && await hacer(() => api.nuevaPresentacion(productoId, nombre.trim(), n, centavos), "Presentación agregada", true)) alTerminar(); }}
     >
       <h3>Nueva presentación</h3>
-      <label>Nombre (por ejemplo, Caja x100)<input value={nombre} onChange={(e) => setNombre(e.target.value)} /></label>
+      <label>Nombre (por ejemplo, Caja x100)<input data-autofocus value={nombre} onChange={(e) => setNombre(e.target.value)} /></label>
       <label>Contiene ({unidad}; 2 o más)<input value={factor} inputMode="numeric" onChange={(e) => setFactor(e.target.value)} /></label>
       <label>Precio (Bs)<input value={precio} inputMode="decimal" onChange={(e) => setPrecio(e.target.value)} /></label>
-      <button disabled={!valido}>Agregar presentación</button>
+      {msg?.tipo === "error" && <p className="error" role="alert">{msg.texto}</p>}
+      <div className="fila">
+        <button className="btn-primary" disabled={!valido}>Agregar presentación</button>
+        <button type="button" onClick={alCerrar}>Cancelar</button>
+      </div>
     </form>
   );
 }
@@ -198,18 +241,27 @@ function FormNuevo({ alCrear, alCerrar }: { alCrear: () => void; alCerrar: () =>
   return (
     <form className="panel" onSubmit={guardar}>
       <h2>Nuevo producto (venta libre)</h2>
-      <label>Código interno<input value={f.codigoInterno} onChange={cambia("codigoInterno")} required /></label>
-      <label>Nombre<input value={f.nombre} onChange={cambia("nombre")} required /></label>
-      <label>Unidad base<input value={f.unidadBase} onChange={cambia("unidadBase")} required /></label>
-      <label>Precio por unidad base (Bs)<input value={f.precio} onChange={cambia("precio")} inputMode="decimal" required /></label>
-      <label>Código de barras (opcional)<input value={f.codigoBarras} onChange={cambia("codigoBarras")} /></label>
-      <h3>Stock inicial (opcional)</h3>
-      <label>Lote<input value={f.lote} onChange={cambia("lote")} /></label>
-      <label>Vencimiento<input type="date" value={f.vencimiento} onChange={cambia("vencimiento")} /></label>
-      <label>Cantidad en unidad base<input type="number" min={1} value={f.cantidad} onChange={cambia("cantidad")} /></label>
-      <button type="submit" className="cobrar">Guardar</button>
-      <button type="button" onClick={alCerrar}>Cancelar</button>
-      {msg && <p className={msg.tipo}>{msg.texto}</p>}
+      <div className="dos-campos">
+        <div className="pila">
+          <h3>Producto</h3>
+          <label>Código interno<input value={f.codigoInterno} onChange={cambia("codigoInterno")} required /></label>
+          <label>Nombre<input value={f.nombre} onChange={cambia("nombre")} required /></label>
+          <label>Unidad base<input value={f.unidadBase} onChange={cambia("unidadBase")} required /></label>
+          <label>Precio por unidad base (Bs)<input value={f.precio} onChange={cambia("precio")} inputMode="decimal" required /></label>
+          <label>Código de barras (opcional)<input value={f.codigoBarras} onChange={cambia("codigoBarras")} /></label>
+        </div>
+        <div className="pila">
+          <h3>Stock inicial (opcional)</h3>
+          <label>Lote<input value={f.lote} onChange={cambia("lote")} /></label>
+          <label>Vencimiento<input type="date" value={f.vencimiento} onChange={cambia("vencimiento")} /></label>
+          <label>Cantidad en unidad base<input type="number" min={1} value={f.cantidad} onChange={cambia("cantidad")} /></label>
+        </div>
+      </div>
+      {msg && <p className={msg.tipo} role="alert">{msg.texto}</p>}
+      <div className="fila">
+        <button type="submit" className="btn-primary">Guardar</button>
+        <button type="button" onClick={alCerrar}>Cancelar</button>
+      </div>
     </form>
   );
 }
