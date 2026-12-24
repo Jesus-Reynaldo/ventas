@@ -1,116 +1,39 @@
-.logo.vite:hover {
-  filter: drop-shadow(0 0 2em #747bff);
+:root { font-family: system-ui, sans-serif; font-size: 16px; color: #1f2933; background: #f4f6f8; }
+@media (prefers-color-scheme: dark) { :root { color: #e4e7eb; background: #1b1f23; } .panel { background: #252b31 !important; } input, select { background: #1b1f23; color: inherit; } }
+* { box-sizing: border-box; }
+body { margin: 0; }
+.container { max-width: 1100px; margin: 0 auto; padding: 16px; }
+nav { display: flex; gap: 8px; margin-bottom: 16px; }
+button { padding: 8px 14px; border: 1px solid #9aa5b1; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; font: inherit; }
+button.activo, button.cobrar { background: #2563eb; border-color: #2563eb; color: #fff; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+.venta { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 800px) { .venta { grid-template-columns: 1fr; } }
+.panel { background: #fff; border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.panel h2, .panel h3 { margin: 0; }
+label { display: flex; flex-direction: column; gap: 4px; font-size: .9rem; }
+input, select { padding: 8px; border: 1px solid #9aa5b1; border-radius: 6px; font: inherit; }
+input.cant { width: 4.5rem; }
+.resultados { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 60vh; overflow: auto; }
+.resultados button { width: 100%; display: grid; grid-template-columns: 1fr auto; text-align: left; gap: 2px 8px; }
+.resultados small { grid-column: 1 / -1; opacity: .7; }
+table { width: 100%; border-collapse: collapse; }
+td { padding: 4px; border-bottom: 1px solid #d9e2ec; }
+td.num { text-align: right; }
+.total { font-size: 1.4rem; font-weight: 700; margin: 4px 0; }
+.vacio { opacity: .6; }
+.error { color: #c0392b; margin: 0; }
+.exito { color: #1e8449; margin: 0; }
+.ticket-modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
+.ticket-modal pre { background: #fff; color: #000; padding: 8px; margin: 0; font: 12px/1.25 monospace; max-height: 70vh; overflow: auto; }
+@media print {
+  @page { size: 80mm auto; margin: 0; }
+  body * { visibility: hidden; }
+  #ticket, #ticket * { visibility: visible; }
+  #ticket { position: absolute; left: 0; top: 0; width: 80mm; padding: 2mm; font: 10pt/1.2 monospace; }
 }
-
-.logo.react:hover {
-  filter: drop-shadow(0 0 2em #61dafb);
-}
-:root {
-  font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 400;
-
-  color: #0f0f0f;
-  background-color: #f6f6f6;
-
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  -webkit-text-size-adjust: 100%;
-}
-
-.container {
-  margin: 0;
-  padding-top: 10vh;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  text-align: center;
-}
-
-.logo {
-  height: 6em;
-  padding: 1.5em;
-  will-change: filter;
-  transition: 0.75s;
-}
-
-.logo.tauri:hover {
-  filter: drop-shadow(0 0 2em #24c8db);
-}
-
-.row {
-  display: flex;
-  justify-content: center;
-}
-
-a {
-  font-weight: 500;
-  color: #646cff;
-  text-decoration: inherit;
-}
-
-a:hover {
-  color: #535bf2;
-}
-
-h1 {
-  text-align: center;
-}
-
-input,
-button {
-  border-radius: 8px;
-  border: 1px solid transparent;
-  padding: 0.6em 1.2em;
-  font-size: 1em;
-  font-weight: 500;
-  font-family: inherit;
-  color: #0f0f0f;
-  background-color: #ffffff;
-  transition: border-color 0.25s;
-  box-shadow: 0 2px 2px rgba(0, 0, 0, 0.2);
-}
-
-button {
-  cursor: pointer;
-}
-
-button:hover {
-  border-color: #396cd8;
-}
-button:active {
-  border-color: #396cd8;
-  background-color: #e8e8e8;
-}
-
-input,
-button {
-  outline: none;
-}
-
-#greet-input {
-  margin-right: 5px;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color: #f6f6f6;
-    background-color: #2f2f2f;
-  }
-
-  a:hover {
-    color: #24c8db;
-  }
-
-  input,
-  button {
-    color: #ffffff;
-    background-color: #0f0f0f98;
-  }
-  button:active {
-    background-color: #0f0f0f69;
-  }
-}
+.acceso { max-width: 420px; margin: 8vh auto 0; }
+nav .usuario { margin-left: auto; align-self: center; opacity: .7; font-size: .9rem; }
+.chip { font-size: .75rem; padding: 1px 6px; border-radius: 10px; background: #e4e7eb; color: #1f2933; margin-left: 4px; }
+.chip.alerta { background: #fbd5d5; color: #8a1c1c; }
+.chip.aviso { background: #fde8c0; color: #7a4b00; }

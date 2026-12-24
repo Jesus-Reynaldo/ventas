@@ -1,0 +1,436 @@
+import { invoke } from "@tauri-apps/api/core";
+
+/** Error tipado que devuelve el backend: el código es estable, el mensaje va en español. */
+export interface ErrorApp {
+  codigo: string;
+  mensaje: string;
+}
+
+/** Evento que se emite cuando el backend dice que ya no hay sesión (inactividad o cierre); App vuelve al acceso. */
+export const SESION_PERDIDA = "ventas:sesion-perdida";
+
+/** Todas las llamadas al backend pasan por aquí para detectar la sesión perdida en un solo lugar. */
+async function llamar<T>(comando: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(comando, args);
+  } catch (e) {
+    const codigo = (e as Partial<ErrorApp> | null)?.codigo;
+    if (codigo === "SESION_EXPIRADA" || codigo === "NO_AUTENTICADO") window.dispatchEvent(new Event(SESION_PERDIDA));
+    throw e;
+  }
+}
+
+export function mensajeDeError(e: unknown): string {
+  if (e && typeof e === "object" && "mensaje" in e) return String((e as ErrorApp).mensaje);
+  if (!("__TAURI_INTERNALS__" in window)) {
+    return "Esta página está abierta en un navegador. Use la ventana de la aplicación (npm run tauri dev), no localhost:1420.";
+  }
+  const detalle = e instanceof Error ? e.message : typeof e === "string" ? e : "";
+  return detalle ? `Ocurrió un error inesperado: ${detalle}` : "Ocurrió un error inesperado";
+}
+
+export interface ItemBusqueda {
+  presentacionId: number;
+  productoId: number;
+  nombre: string;
+  presentacion: string;
+  factor: number;
+  precioCentavos: number | null;
+  disponible: number;
+  requiereReceta: boolean;
+}
+
+export interface Turno {
+  id: number;
+  abiertoEn: string;
+  aperturaCentavos: number;
+}
+
+export interface MedioPago {
+  id: number;
+  codigo: string;
+  nombre: string;
+  esEfectivo: boolean;
+}
+
+export interface VentaOk {
+  ventaId: number;
+  numero: number;
+  totalCentavos: number;
+  vueltoCentavos: number;
+  repetida: boolean;
+}
+
+export interface ProductoNuevo {
+  codigoInterno: string;
+  nombre: string;
+  unidadBase: string;
+  precioCentavos: number;
+  codigoBarras?: string;
+  lote?: string;
+  vencimiento?: string;
+  cantidadInicial?: number;
+  claveOperacion: string;
+}
+
+export interface ResumenTurno {
+  turnoId: number;
+  aperturaCentavos: number;
+  ventas: number;
+  totalVentasCentavos: number;
+  porMedio: { medio: string; cobradoCentavos: number }[];
+  esperadoEfectivoCentavos: number;
+}
+
+export interface CierreTurno {
+  esperadoCentavos: number;
+  contadoCentavos: number;
+  diferenciaCentavos: number;
+}
+
+export interface UsuarioSesion {
+  id: number;
+  sesionId: number;
+  nombre: string;
+  login: string;
+  rol: string;
+  debeCambiarClave: boolean;
+  permisos: string[];
+}
+
+export interface EstadoInicio {
+  requiereAsistente: boolean;
+  farmacia: string;
+  usuario: UsuarioSesion | null;
+}
+
+export interface DatosAsistente {
+  nombreAdministrador: string;
+  login: string;
+  clave: string;
+  nombreFarmacia: string;
+  direccion?: string;
+  ciudad?: string;
+  telefono?: string;
+}
+
+export interface FilaUsuario {
+  id: number;
+  nombre: string;
+  login: string | null;
+  rol: string;
+  activo: boolean;
+  matriculaProfesional: string | null;
+  ultimoAcceso: string | null;
+  bloqueado: boolean;
+}
+
+export interface FilaRol {
+  codigo: string;
+  nombre: string;
+  esSistema: boolean;
+  activo: boolean;
+  permisos: string[];
+}
+
+export interface UsuarioNuevo {
+  nombre: string;
+  login: string;
+  rol: string;
+  claveTemporal: string;
+  matriculaProfesional?: string;
+}
+
+export interface ConfigFarmacia {
+  nombreComercial: string;
+  direccion: string | null;
+  ciudad: string | null;
+  telefono: string | null;
+  leyendaTicket: string | null;
+  anchoTicketMm: number;
+  rutaRespaldos: string | null;
+  respaldosConservar: number;
+  minutosInactividad: number;
+  maxIntentosClave: number;
+  minutosBloqueoClave: number;
+  largoMinimoClave: number;
+}
+
+export interface Problema {
+  problema: string;
+  nivel: string;
+}
+
+export interface ResumenProducto {
+  productoId: number;
+  codigoInterno: string;
+  nombre: string;
+  unidadBase: string;
+  stockMinimo: number;
+  controlado: boolean;
+  vendible: number;
+  total: number;
+  proximoVencimiento: string | null;
+  bajoMinimo: boolean;
+  porVencer: boolean;
+  vencidoConSaldo: boolean;
+}
+
+export interface FilaLote {
+  loteId: number;
+  numero: string;
+  vencimiento: string | null;
+  estado: "DISPONIBLE" | "CUARENTENA" | "RETIRADO" | "ANULADO";
+  ubicacionId: number | null;
+  ubicacion: string | null;
+  cantidad: number;
+  vencido: boolean;
+  diasParaVencer: number | null;
+}
+
+export interface FilaUbicacion {
+  id: number;
+  nombre: string;
+  permiteVenta: boolean;
+}
+
+export type TipoAjuste = "AJUSTE" | "BAJA_VENCIMIENTO" | "BAJA_DANO";
+
+export interface FilaProducto {
+  productoId: number;
+  codigoInterno: string;
+  nombre: string;
+  unidadBase: string;
+  categoria: string;
+  controlado: boolean;
+  stockMinimo: number;
+  diasAlertaVenc: number;
+  activo: boolean;
+  version: number;
+  precioBaseCentavos: number | null;
+}
+
+export interface FilaPresentacion {
+  presentacionId: number;
+  nombre: string;
+  factor: number;
+  activo: boolean;
+  precioCentavos: number | null;
+  codigos: string[];
+}
+
+export interface FilaProveedor {
+  proveedorId: number;
+  nombre: string;
+  nit: string | null;
+  telefono: string | null;
+  email: string | null;
+  activo: boolean;
+}
+
+export interface FilaCompra {
+  compraId: number;
+  proveedorId: number;
+  proveedor: string;
+  docTipo: "FACTURA" | "NOTA_ENTREGA" | "OTRO";
+  docNumero: string;
+  docAutorizacion: string | null;
+  docFecha: string;
+  totalCentavos: number;
+  condicion: "CONTADO" | "CREDITO";
+  pagarHasta: string | null;
+  estado: "BORRADOR" | "CONFIRMADA" | "CANCELADA";
+  observacion: string | null;
+  confirmadoEn: string | null;
+}
+
+export interface LoteDeLinea {
+  numero: string;
+  vencimiento: string | null;
+  ubicacion: string;
+  cantidadBase: number;
+  costoCentavos: number;
+}
+
+export interface LineaCompra {
+  linea: number;
+  productoId: number;
+  producto: string;
+  unidadBase: string;
+  presentacionId: number;
+  presentacion: string;
+  factor: number;
+  cantidad: number;
+  bonificacion: number;
+  cantidadBase: number;
+  costoBrutoCentavos: number;
+  descuentoCentavos: number;
+  costoNetoCentavos: number;
+  costoRefCentavos: number | null;
+  manejaVencimiento: boolean;
+  excepcionMotivo: string | null;
+  lotes: LoteDeLinea[];
+}
+
+export interface DetalleCompra {
+  cabecera: FilaCompra;
+  lineas: LineaCompra[];
+}
+
+export interface CompraNueva {
+  proveedorId: number;
+  docTipo: string;
+  docNumero: string;
+  docAutorizacion?: string;
+  docFecha: string;
+  totalDocumentoCentavos: number;
+  condicion: string;
+  pagarHasta?: string;
+  observacion?: string;
+  lineas: { presentacionId: number; cantidad: number; bonificacion: number; costoBrutoCentavos: number; descuentoCentavos: number }[];
+}
+
+export interface RecepcionLinea {
+  linea: number;
+  ubicacionId: number;
+  lotes: { numero: string; vencimiento?: string; cantidadBase: number }[];
+}
+
+export interface FilaVentaDia {
+  ventaId: number;
+  numero: number;
+  fechaHora: string;
+  usuario: string;
+  totalCentavos: number;
+  estado: "COMPLETADA" | "ANULADA";
+  devueltoCentavos: number;
+}
+
+export interface LineaVentaDetalle {
+  ventaDetalleId: number;
+  descripcion: string;
+  cantidad: number;
+  devuelta: number;
+  precioUnitarioCentavos: number;
+  netoCentavos: number;
+}
+
+export interface DevolucionPrevia {
+  tipo: "DEVOLUCION" | "ANULACION";
+  fechaHora: string;
+  motivo: string;
+  reembolsoCentavos: number;
+  usuario: string;
+}
+
+export interface DetalleVenta {
+  cabecera: FilaVentaDia;
+  conPuntosODescuento: boolean;
+  lineas: LineaVentaDetalle[];
+  devoluciones: DevolucionPrevia[];
+}
+
+export interface DevolucionPedida {
+  claveOperacion: string;
+  ventaId: number;
+  motivo: string;
+  lineas: { ventaDetalleId: number; cantidad: number }[];
+  medioPagoId?: number;
+  referencia?: string;
+}
+
+export interface DevolucionRegistrada {
+  devolucionId: number;
+  reembolsoCentavos: number;
+  repetida: boolean;
+}
+
+export interface PendienteRevision {
+  loteId: number;
+  ubicacionId: number;
+  producto: string;
+  unidadBase: string;
+  lote: string;
+  vencimiento: string | null;
+  cantidad: number;
+  impedimento: string | null;
+}
+
+export const api = {
+  pendientesDevolucion: () => llamar<PendienteRevision[]>("pendientes_devolucion"),
+  reingresarDevolucion: (loteId: number, haciaUbicacionId: number, cantidad: number, claveOperacion: string) =>
+    llamar<void>("reingresar_devolucion", { loteId, haciaUbicacionId, cantidad, claveOperacion }),
+  listarVentasDia: (fechaLocal: string) => llamar<FilaVentaDia[]>("listar_ventas_dia", { fechaLocal }),
+  detalleVenta: (ventaId: number) => llamar<DetalleVenta>("detalle_venta", { ventaId }),
+  registrarDevolucion: (devolucion: DevolucionPedida) => llamar<DevolucionRegistrada>("registrar_devolucion", { devolucion }),
+  anularVenta: (devolucion: DevolucionPedida) => llamar<DevolucionRegistrada>("anular_venta", { devolucion }),
+  listarProveedores: (incluirInactivos: boolean) => llamar<FilaProveedor[]>("listar_proveedores", { incluirInactivos }),
+  crearProveedor: (proveedor: { nombre: string; nit?: string; telefono?: string; email?: string }) => llamar<number>("crear_proveedor", { proveedor }),
+  editarProveedor: (proveedorId: number, proveedor: { nombre: string; nit?: string; telefono?: string; email?: string }) =>
+    llamar<void>("editar_proveedor", { proveedorId, proveedor }),
+  cambiarActivoProveedor: (proveedorId: number, activo: boolean) => llamar<void>("cambiar_activo_proveedor", { proveedorId, activo }),
+  listarCompras: (estado?: string) => llamar<FilaCompra[]>("listar_compras", { estado: estado ?? null }),
+  detalleCompra: (compraId: number) => llamar<DetalleCompra>("detalle_compra", { compraId }),
+  guardarCompraBorrador: (compraId: number | null, compra: CompraNueva) => llamar<number>("guardar_compra_borrador", { compraId, compra }),
+  cancelarCompra: (compraId: number) => llamar<void>("cancelar_compra", { compraId }),
+  confirmarCompra: (compraId: number, recepcion: RecepcionLinea[], excepcionMotivo?: string) =>
+    llamar<void>("confirmar_compra", { compraId, recepcion, excepcionMotivo: excepcionMotivo ?? null }),
+  listarProductos: (texto: string, incluirInactivos: boolean) => llamar<FilaProducto[]>("listar_productos", { texto, incluirInactivos }),
+  presentacionesProducto: (productoId: number) => llamar<FilaPresentacion[]>("presentaciones_producto", { productoId }),
+  editarProducto: (productoId: number, version: number, nombre: string, stockMinimo: number, diasAlertaVenc: number) =>
+    llamar<void>("editar_producto", { productoId, version, nombre, stockMinimo, diasAlertaVenc }),
+  cambiarActivoProducto: (productoId: number, activo: boolean) => llamar<void>("cambiar_activo_producto", { productoId, activo }),
+  nuevaPresentacion: (productoId: number, nombre: string, factor: number, precioCentavos: number) =>
+    llamar<number>("nueva_presentacion", { productoId, nombre, factor, precioCentavos }),
+  nuevoCodigoBarras: (presentacionId: number, codigo: string) => llamar<void>("nuevo_codigo_barras", { presentacionId, codigo }),
+  cambiarPrecio: (presentacionId: number, precioCentavos: number) => llamar<void>("cambiar_precio", { presentacionId, precioCentavos }),
+  listarExistencias: (texto: string, soloAlertas: boolean) => llamar<ResumenProducto[]>("listar_existencias", { texto, soloAlertas }),
+  lotesProducto: (productoId: number) => llamar<FilaLote[]>("lotes_producto", { productoId }),
+  listarUbicaciones: () => llamar<FilaUbicacion[]>("listar_ubicaciones"),
+  entradaStock: (entrada: { productoId: number; numeroLote: string; vencimiento?: string; ubicacionId: number; cantidad: number; claveOperacion: string }) =>
+    llamar<number>("entrada_stock", { entrada }),
+  ajustarStock: (ajuste: { loteId: number; ubicacionId: number; tipo: TipoAjuste; cantidad: number; motivo?: string; claveOperacion: string }) =>
+    llamar<void>("ajustar_stock", { ajuste }),
+  cambiarEstadoLote: (loteId: number, estado: string, motivo: string) => llamar<void>("cambiar_estado_lote", { loteId, estado, motivo }),
+  leerConfig: () => llamar<ConfigFarmacia>("leer_config"),
+  guardarConfig: (config: ConfigFarmacia) => llamar<void>("guardar_config", { config }),
+  preparacion: () => llamar<Problema[]>("preparacion"),
+  respaldarAhora: () => llamar<string | null>("respaldar_ahora"),
+  listarUsuarios: () => llamar<FilaUsuario[]>("listar_usuarios"),
+  listarRoles: () => llamar<FilaRol[]>("listar_roles"),
+  crearUsuario: (usuario: UsuarioNuevo) => llamar<number>("crear_usuario", { usuario }),
+  cambiarRolUsuario: (id: number, rol: string, matricula?: string) => llamar<void>("cambiar_rol_usuario", { id, rol, matricula }),
+  cambiarEstadoUsuario: (id: number, activo: boolean) => llamar<void>("cambiar_estado_usuario", { id, activo }),
+  restablecerClaveUsuario: (id: number, temporal: string) => llamar<void>("restablecer_clave_usuario", { id, temporal }),
+  estadoInicio: () => llamar<EstadoInicio>("estado_inicio"),
+  asistenteInicial: (datos: DatosAsistente) => llamar<UsuarioSesion>("asistente_inicial", { datos }),
+  iniciarSesion: (login: string, clave: string) => llamar<UsuarioSesion>("iniciar_sesion", { login, clave }),
+  cerrarSesion: () => llamar<void>("cerrar_sesion"),
+  cambiarClave: (actual: string, nueva: string) => llamar<UsuarioSesion>("cambiar_clave", { actual, nueva }),
+  resumenTurno: () => llamar<ResumenTurno | null>("resumen_turno_actual"),
+  registrarMovimientoCaja: (tipo: "INGRESO" | "RETIRO" | "GASTO", montoCentavos: number, motivo: string) =>
+    llamar<void>("registrar_movimiento_caja", { tipo, montoCentavos, motivo }),
+  cerrarTurno: (contadoCentavos: number, observacion?: string) =>
+    llamar<CierreTurno>("cerrar_turno", { contadoCentavos, observacion }),
+  ticketVenta: (ventaId: number) => llamar<string>("ticket_venta", { ventaId }),
+  turnoActual: () => llamar<Turno | null>("turno_actual"),
+  abrirTurno: (aperturaCentavos: number) => llamar<number>("abrir_turno", { aperturaCentavos }),
+  buscarProductos: (texto: string) => llamar<ItemBusqueda[]>("buscar_productos", { texto }),
+  mediosDePago: () => llamar<MedioPago[]>("medios_de_pago"),
+  crearProducto: (producto: ProductoNuevo) => llamar<number>("crear_producto", { producto }),
+  confirmarVenta: (venta: {
+    claveOperacion: string;
+    lineas: { presentacionId: number; cantidad: number }[];
+    pagos: { medioPagoId: number; montoCentavos: number; entregadoCentavos: number; referencia?: string }[];
+  }) => llamar<VentaOk>("confirmar_venta", { venta }),
+};
+
+/** Dinero: siempre enteros de centavos; solo se formatea al mostrar. */
+export const bs = (centavos: number) => `Bs ${(centavos / 100).toFixed(2)}`;
+
+/** Convierte "12,50" o "12.5" a centavos sin pasar por coma flotante; null si no es válido. */
+export function aCentavos(texto: string): number | null {
+  const m = texto.trim().replace(",", ".").match(/^(\d+)(?:\.(\d{1,2}))?$/);
+  if (!m) return null;
+  return Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0") || 0);
+}
