@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import Acceso, { CambiarClave } from "./Acceso";
+import Apariencia from "./Apariencia";
 import Caja from "./Caja";
 import Compras from "./Compras";
 import Devoluciones from "./Devoluciones";
@@ -35,6 +36,7 @@ export default function App() {
   const [usuario, setUsuario] = useState<UsuarioSesion | null>(null);
   const [vista, setVista] = useState<Vista>("venta");
   const [error, setError] = useState("");
+  const [verApariencia, setVerApariencia] = useState(false);
 
   const cargar = useCallback(() => {
     api.estadoInicio()
@@ -83,9 +85,11 @@ export default function App() {
         ))}
         <div className="pie">
           <span className="usuario">{usuario.nombre} · {usuario.rol}</span>
+          <button onClick={() => setVerApariencia(true)}>Apariencia</button>
           <button onClick={salir}>Cerrar sesión</button>
         </div>
       </nav>
+      {verApariencia && <Apariencia alCerrar={() => setVerApariencia(false)} />}
       <main className="contenido">
       {!actual ? <p className="vacio">Su rol no tiene pantallas disponibles.</p>
         : actual.vista === "venta" ? <Venta />
