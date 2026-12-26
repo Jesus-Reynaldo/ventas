@@ -3,7 +3,7 @@
 
 use crate::aplicacion::inicio::{PUNTO_VENTA_PROVISIONAL, UBICACION_MOSTRADOR};
 use crate::aplicacion::seguridad::{self, UsuarioSesion};
-use crate::aplicacion::{caja, catalogo, compras, configuracion, consulta, cuentas_proveedor, devoluciones, laboratorios, productos, promociones, puntos, reportes, stock, ubicaciones, usuarios, venta};
+use crate::aplicacion::{caja, catalogo, compras, configuracion, consulta, conteos, cuentas_proveedor, devoluciones, laboratorios, productos, promociones, puntos, reportes, stock, ubicaciones, usuarios, venta};
 use crate::error::{ErrorApp, Resultado};
 use crate::{Bd, Rutas, SesionActiva, Sesiones};
 use rusqlite::Connection;
@@ -880,6 +880,38 @@ pub struct LineaCompraDto {
     pub costo_bruto_centavos: i64,
     pub descuento_centavos: i64,
     pub temperatura_dc: Option<i64>,
+}
+
+// ---------------------------------------------------------------- Conteo físico
+
+#[tauri::command]
+pub fn listar_conteos(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>) -> Resultado<Vec<conteos::FilaConteo>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ver"), |c, _, _| conteos::listar(c))
+}
+
+#[tauri::command]
+pub fn detalle_conteo(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, conteo_id: i64) -> Resultado<conteos::DetalleConteo> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ver"), |c, _, _| conteos::detalle(c, conteo_id))
+}
+
+#[tauri::command]
+pub fn abrir_conteo(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, ubicacion_id: i64) -> Resultado<i64> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ajustar"), |c, u, ahora| conteos::abrir(c, ubicacion_id, u.id, ahora))
+}
+
+#[tauri::command]
+pub fn anotar_conteo(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, conteo_id: i64, lote_id: i64, contado: Option<i64>) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ajustar"), |c, _, _| conteos::anotar(c, conteo_id, lote_id, contado))
+}
+
+#[tauri::command]
+pub fn cerrar_conteo(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, conteo_id: i64, motivo: String) -> Resultado<conteos::CierreConteo> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ajustar"), |c, u, ahora| conteos::cerrar(c, conteo_id, &motivo, u.id, ahora))
+}
+
+#[tauri::command]
+pub fn cancelar_conteo(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, conteo_id: i64) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ajustar"), |c, u, ahora| conteos::cancelar(c, conteo_id, u.id, ahora))
 }
 
 // ---------------------------------------------------------------- Clientes y puntos

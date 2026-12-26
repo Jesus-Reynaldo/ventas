@@ -83,6 +83,36 @@ export interface Cotizacion {
   puntosAGanar: number;
 }
 
+export interface FilaConteo {
+  conteoId: number;
+  ubicacion: string;
+  estado: "ABIERTO" | "CERRADO" | "CANCELADO";
+  creadoPor: string;
+  creadoEn: string;
+  cerradoEn: string | null;
+  observacion: string | null;
+  lineas: number;
+  contadas: number;
+  diferenciaNeta: number;
+}
+
+export interface LineaConteo {
+  loteId: number;
+  producto: string;
+  unidadBase: string;
+  numero: string;
+  vencimiento: string | null;
+  sistema: number;
+  contado: number | null;
+  ajustado: boolean;
+}
+
+export interface CierreConteo {
+  ajustes: number;
+  sobrante: number;
+  faltante: number;
+}
+
 export type TipoDocumento = "CI" | "NIT" | "PASAPORTE" | "OTRO";
 
 export interface FilaCliente {
@@ -720,6 +750,12 @@ export const api = {
   crearProducto: (producto: ProductoNuevo) => llamar<number>("crear_producto", { producto }),
   cotizarVenta: (venta: Omit<PedidoVenta, "pagos">) => llamar<Cotizacion>("cotizar_venta", { venta: { ...venta, pagos: [] } }),
   confirmarVenta: (venta: PedidoVenta) => llamar<VentaOk>("confirmar_venta", { venta }),
+  listarConteos: () => llamar<FilaConteo[]>("listar_conteos"),
+  detalleConteo: (conteoId: number) => llamar<{ conteo: FilaConteo; lineas: LineaConteo[] }>("detalle_conteo", { conteoId }),
+  abrirConteo: (ubicacionId: number) => llamar<number>("abrir_conteo", { ubicacionId }),
+  anotarConteo: (conteoId: number, loteId: number, contado: number | null) => llamar<void>("anotar_conteo", { conteoId, loteId, contado }),
+  cerrarConteo: (conteoId: number, motivo: string) => llamar<CierreConteo>("cerrar_conteo", { conteoId, motivo }),
+  cancelarConteo: (conteoId: number) => llamar<void>("cancelar_conteo", { conteoId }),
   buscarClientes: (texto: string) => llamar<FilaCliente[]>("buscar_clientes", { texto }),
   crearCliente: (cliente: ClienteNuevo) => llamar<number>("crear_cliente", { cliente }),
   editarCliente: (clienteId: number, cliente: ClienteNuevo) => llamar<void>("editar_cliente", { clienteId, cliente }),

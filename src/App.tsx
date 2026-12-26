@@ -6,6 +6,7 @@ import Clientes from "./Clientes";
 import Compras from "./Compras";
 import Devoluciones from "./Devoluciones";
 import Configuracion from "./Configuracion";
+import Conteos from "./Conteos";
 import Existencias from "./Existencias";
 import Ubicaciones from "./Ubicaciones";
 import Laboratorios from "./Laboratorios";
@@ -17,7 +18,7 @@ import Venta from "./Venta";
 import { api, mensajeDeError, SESION_PERDIDA, type EstadoInicio, type UsuarioSesion } from "./api";
 import "./App.css";
 
-type Vista = "venta" | "caja" | "clientes" | "productos" | "laboratorios" | "promociones" | "existencias" | "ubicaciones" | "compras" | "devoluciones" | "reportes" | "usuarios" | "configuracion";
+type Vista = "venta" | "caja" | "clientes" | "productos" | "laboratorios" | "promociones" | "existencias" | "conteos" | "ubicaciones" | "compras" | "devoluciones" | "reportes" | "usuarios" | "configuracion";
 
 const GRUPOS: { titulo: string; pestanas: { vista: Vista; texto: string; permiso: string }[] }[] = [
   { titulo: "Mostrador", pestanas: [
@@ -31,6 +32,7 @@ const GRUPOS: { titulo: string; pestanas: { vista: Vista; texto: string; permiso
     { vista: "laboratorios", texto: "Laboratorios", permiso: "catalogo.ver" },
     { vista: "promociones", texto: "Promociones", permiso: "catalogo.ver" },
     { vista: "existencias", texto: "Existencias", permiso: "stock.ver" },
+    { vista: "conteos", texto: "Conteo físico", permiso: "stock.ver" },
     { vista: "ubicaciones", texto: "Ubicaciones", permiso: "stock.ver" },
     { vista: "compras", texto: "Compras", permiso: "compras.registrar" },
   ] },
@@ -111,6 +113,7 @@ export default function App() {
         : actual.vista === "laboratorios" ? <Laboratorios yo={usuario} />
         : actual.vista === "promociones" ? <Promociones yo={usuario} />
         : actual.vista === "existencias" ? <Existencias yo={usuario} />
+        : actual.vista === "conteos" ? <Conteos yo={usuario} />
         : actual.vista === "ubicaciones" ? <Ubicaciones yo={usuario} />
         : actual.vista === "compras" ? <Compras yo={usuario} />
         : actual.vista === "devoluciones" ? <Devoluciones yo={usuario} />

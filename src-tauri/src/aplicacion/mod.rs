@@ -2,6 +2,7 @@
 //! para poder probarse con fechas fijas, y abre una transacción `BEGIN IMMEDIATE`.
 pub mod catalogo;
 pub mod configuracion;
+pub mod conteos;
 pub mod cuentas_proveedor;
 pub mod auditoria;
 pub mod caja;
