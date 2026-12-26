@@ -325,6 +325,8 @@ mod pruebas {
             punto_venta_id: 1,
             turno_id: turno,
             usuario_id: 1,
+            descuento: None,
+            fidelidad: None,
             lineas: vec![LineaVenta { presentacion_id: m.presentacion, cantidad }],
             pagos: vec![PagoVenta { medio_pago_id: efectivo, monto_centavos: 300 * cantidad, entregado_centavos: 300 * cantidad, referencia: None }],
         };

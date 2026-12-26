@@ -13,7 +13,8 @@ pub struct LineaTicket {
     pub descripcion: String,
     pub cantidad: i64,
     pub precio_centavos: i64,
-    pub neto_centavos: i64,
+    /// Cantidad × precio, antes de descuentos: el descuento de la venta va en su propia línea.
+    pub importe_centavos: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -104,7 +105,7 @@ pub fn renderizar(t: &DatosTicket) -> String {
     s.push(raya.clone());
     for l in &t.lineas {
         s.extend(envolver(&l.descripcion, ancho_cols));
-        s.push(dos_columnas(&format!("  {} x {}", l.cantidad, bs(l.precio_centavos)), &bs(l.neto_centavos), ancho_cols));
+        s.push(dos_columnas(&format!("  {} x {}", l.cantidad, bs(l.precio_centavos)), &bs(l.importe_centavos), ancho_cols));
     }
     s.push(raya.clone());
     if t.descuento_centavos > 0 {
@@ -138,10 +139,10 @@ mod pruebas {
             fecha_local: "2026-12-01 11:30:00".into(),
             cajero: "Administrador".into(),
             lineas: vec![
-                LineaTicket { descripcion: "Paracetamol 500 mg Caja x10".into(), cantidad: 2, precio_centavos: 1200, neto_centavos: 2400 },
+                LineaTicket { descripcion: "Paracetamol 500 mg Caja x10".into(), cantidad: 2, precio_centavos: 1200, importe_centavos: 2400 },
                 LineaTicket {
                     descripcion: "Producto con un nombre extremadamente largo que no cabe en una sola línea del ticket".into(),
-                    cantidad: 1, precio_centavos: 50, neto_centavos: 50,
+                    cantidad: 1, precio_centavos: 50, importe_centavos: 50,
                 },
             ],
             descuento_centavos: 0,

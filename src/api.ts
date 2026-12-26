@@ -61,6 +61,122 @@ export interface VentaOk {
   repetida: boolean;
 }
 
+export interface LineaCotizada {
+  descripcion: string;
+  cantidad: number;
+  brutoCentavos: number;
+  descuentoCentavos: number;
+  netoCentavos: number;
+  promociones: string[];
+  manual: boolean;
+}
+
+export interface Cotizacion {
+  lineas: LineaCotizada[];
+  brutoCentavos: number;
+  descuentoCentavos: number;
+  totalCentavos: number;
+  faltaAutorizacion: boolean;
+  canjeCentavos: number;
+  puntosDisponibles: number | null;
+  maxCanjePuntos: number;
+  puntosAGanar: number;
+}
+
+export type TipoDocumento = "CI" | "NIT" | "PASAPORTE" | "OTRO";
+
+export interface FilaCliente {
+  clienteId: number;
+  tipoDocumento: TipoDocumento;
+  numeroDocumento: string;
+  complemento: string;
+  nombre: string;
+  telefono: string | null;
+  email: string | null;
+  aceptaPrograma: boolean;
+  activo: boolean;
+  puntosDisponibles: number | null;
+}
+
+export interface ClienteNuevo {
+  tipoDocumento: TipoDocumento;
+  numeroDocumento: string;
+  complemento?: string;
+  nombre: string;
+  telefono?: string;
+  email?: string;
+  aceptaPrograma: boolean;
+}
+
+export interface FilaMovimientoPuntos {
+  fechaHora: string;
+  tipo: string;
+  puntos: number;
+  venceEl: string | null;
+  ventaNumero: number | null;
+  motivo: string | null;
+  usuario: string;
+}
+
+export interface DescuentoVenta {
+  porLinea?: { linea: number; montoCentavos: number }[];
+  totalCentavos?: number;
+  motivo: string;
+  autorizacion?: { login: string; clave: string };
+}
+
+export interface PedidoVenta {
+  claveOperacion: string;
+  lineas: { presentacionId: number; cantidad: number }[];
+  pagos: { medioPagoId: number; montoCentavos: number; entregadoCentavos: number; referencia?: string }[];
+  descuento?: DescuentoVenta;
+  clienteId?: number;
+  canjePuntos?: number;
+}
+
+export type TipoPromocion = "PORCENTAJE" | "MONTO_FIJO" | "VENCIMIENTO_LOTE";
+export type TipoAlcance = "PRODUCTO" | "PRESENTACION" | "LABORATORIO" | "CATEGORIA" | "LOTE";
+
+export interface AlcancePromocion {
+  tipo: TipoAlcance;
+  id: number;
+  descripcion?: string;
+}
+
+export interface FilaPromocion {
+  promocionId: number;
+  nombre: string;
+  tipo: TipoPromocion;
+  porcentajePb: number | null;
+  montoCentavos: number | null;
+  cantidadMinima: number;
+  soloClientes: boolean;
+  vigenteDesde: string;
+  vigenteHasta: string | null;
+  activo: boolean;
+  usada: boolean;
+  alcances: AlcancePromocion[];
+}
+
+export interface PromocionNueva {
+  nombre: string;
+  tipo: TipoPromocion;
+  porcentajePb: number | null;
+  montoCentavos: number | null;
+  cantidadMinima: number;
+  soloClientes: boolean;
+  vigenteDesde: string;
+  vigenteHasta?: string;
+  alcances: AlcancePromocion[];
+}
+
+export interface FilaTope {
+  rol: string;
+  nombre: string;
+  maxManualPb: number;
+  puedeAutorizar: boolean;
+}
+
 export interface ProductoNuevo {
   codigoInterno: string;
   nombre: string;
@@ -602,11 +718,18 @@ export const api = {
   buscarProductos: (texto: string) => llamar<ItemBusqueda[]>("buscar_productos", { texto }),
   mediosDePago: () => llamar<MedioPago[]>("medios_de_pago"),
   crearProducto: (producto: ProductoNuevo) => llamar<number>("crear_producto", { producto }),
-  confirmarVenta: (venta: {
-    claveOperacion: string;
-    lineas: { presentacionId: number; cantidad: number }[];
-    pagos: { medioPagoId: number; montoCentavos: number; entregadoCentavos: number; referencia?: string }[];
-  }) => llamar<VentaOk>("confirmar_venta", { venta }),
+  cotizarVenta: (venta: Omit<PedidoVenta, "pagos">) => llamar<Cotizacion>("cotizar_venta", { venta: { ...venta, pagos: [] } }),
+  confirmarVenta: (venta: PedidoVenta) => llamar<VentaOk>("confirmar_venta", { venta }),
+  buscarClientes: (texto: string) => llamar<FilaCliente[]>("buscar_clientes", { texto }),
+  crearCliente: (cliente: ClienteNuevo) => llamar<number>("crear_cliente", { cliente }),
+  editarCliente: (clienteId: number, cliente: ClienteNuevo) => llamar<void>("editar_cliente", { clienteId, cliente }),
+  movimientosPuntos: (clienteId: number) => llamar<FilaMovimientoPuntos[]>("movimientos_puntos", { clienteId }),
+  ajustarPuntos: (clienteId: number, puntos: number, motivo: string, claveOperacion: string) => llamar<void>("ajustar_puntos", { clienteId, puntos, motivo, claveOperacion }),
+  listarPromociones: (incluirInactivas: boolean) => llamar<FilaPromocion[]>("listar_promociones", { incluirInactivas }),
+  crearPromocion: (promocion: PromocionNueva) => llamar<number>("crear_promocion", { promocion }),
+  cambiarActivoPromocion: (promocionId: number, activo: boolean) => llamar<void>("cambiar_activo_promocion", { promocionId, activo }),
+  listarTopesDescuento: () => llamar<FilaTope[]>("listar_topes_descuento"),
+  guardarTopeDescuento: (rol: string, maxManualPb: number, puedeAutorizar: boolean) => llamar<void>("guardar_tope_descuento", { rol, maxManualPb, puedeAutorizar }),
 };
 
 /** Dinero: siempre enteros de centavos; solo se formatea al mostrar. */

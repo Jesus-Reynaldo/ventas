@@ -229,6 +229,30 @@ pub fn autorizar(c: &mut Connection, solicitante_id: i64, login: &str, clave: &s
     Ok(u.id)
 }
 
+/// Autorización de un descuento manual: otro usuario se identifica y su rol debe poder autorizar
+/// (`tope_descuento_rol.puede_autorizar`). Si el monto cabe en su tope lo vuelve a comprobar la base (003).
+pub fn autorizar_descuento(c: &mut Connection, solicitante_id: i64, login: &str, clave: &str, ahora: &str) -> Resultado<i64> {
+    let u = verificar(c, login, clave, ahora, "AUTORIZACION_FALLIDA")?;
+    let puede: i64 = c
+        .query_row("SELECT coalesce((SELECT puede_autorizar FROM tope_descuento_rol WHERE rol = ?), 0)", [&u.rol], |f| f.get(0))?;
+    let motivo = if u.id == solicitante_id {
+        Some("No puede autorizarse a sí mismo")
+    } else if puede == 0 {
+        Some("El rol de ese usuario no puede autorizar descuentos")
+    } else {
+        None
+    };
+    let mut e = Evento::nuevo(Some(solicitante_id), if motivo.is_some() { "AUTORIZACION_RECHAZADA" } else { "AUTORIZACION" });
+    e.permiso = Some("descuento.manual");
+    e.denegado = motivo.is_some();
+    e.autorizado_por = (u.id != solicitante_id).then_some(u.id);
+    auditoria::registrar(c, &e, ahora)?;
+    match motivo {
+        Some(m) => Err(ErrorApp::Validacion(m.into())),
+        None => Ok(u.id),
+    }
+}
+
 #[cfg(test)]
 pub mod pruebas_apoyo {
     use super::*;
