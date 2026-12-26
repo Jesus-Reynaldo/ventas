@@ -194,6 +194,19 @@ export interface FilaUbicacion {
   permiteVenta: boolean;
 }
 
+export type TipoUbicacion = "GENERAL" | "CUARENTENA" | "DESTRUCCION";
+
+export interface FilaUbicacionAdmin {
+  id: number;
+  nombre: string;
+  permiteVenta: boolean;
+  tipo: TipoUbicacion;
+  activo: boolean;
+  sistema: boolean;
+  unidades: number;
+  lotes: number;
+}
+
 export type TipoAjuste = "AJUSTE" | "BAJA_VENCIMIENTO" | "BAJA_DANO";
 
 export interface FilaProducto {
@@ -418,6 +431,12 @@ export const api = {
   ajustarStock: (ajuste: { loteId: number; ubicacionId: number; tipo: TipoAjuste; cantidad: number; motivo?: string; claveOperacion: string }) =>
     llamar<void>("ajustar_stock", { ajuste }),
   cambiarEstadoLote: (loteId: number, estado: string, motivo: string) => llamar<void>("cambiar_estado_lote", { loteId, estado, motivo }),
+  listarUbicacionesAdmin: () => llamar<FilaUbicacionAdmin[]>("listar_ubicaciones_admin"),
+  crearUbicacion: (nombre: string, tipo: TipoUbicacion, permiteVenta: boolean) => llamar<number>("crear_ubicacion", { nombre, tipo, permiteVenta }),
+  editarUbicacion: (ubicacionId: number, nombre: string, tipo: TipoUbicacion, permiteVenta: boolean) => llamar<void>("editar_ubicacion", { ubicacionId, nombre, tipo, permiteVenta }),
+  cambiarActivoUbicacion: (ubicacionId: number, activo: boolean) => llamar<void>("cambiar_activo_ubicacion", { ubicacionId, activo }),
+  trasladarStock: (traslado: { loteId: number; desdeUbicacionId: number; haciaUbicacionId: number; cantidad: number; motivo?: string; claveOperacion: string }) =>
+    llamar<void>("trasladar_stock", { traslado }),
   leerConfig: () => llamar<ConfigFarmacia>("leer_config"),
   guardarConfig: (config: ConfigFarmacia) => llamar<void>("guardar_config", { config }),
   preparacion: () => llamar<Problema[]>("preparacion"),

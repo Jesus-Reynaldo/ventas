@@ -5,7 +5,11 @@ import { api, mensajeDeError, type FilaLote, type FilaUbicacion, type ResumenPro
 type Accion =
   | { tipo: "ajuste"; lote: FilaLote }
   | { tipo: "estado"; lote: FilaLote }
+  | { tipo: "traslado"; lote: FilaLote }
   | { tipo: "entrada" };
+
+/** Se vacía desde la revisión de devoluciones, no con traslados (lo exige también el backend). */
+const UBICACION_DEVOLUCIONES = "Devoluciones";
 
 const TEXTO_ESTADO: Record<string, string> = { DISPONIBLE: "Disponible", CUARENTENA: "Cuarentena", RETIRADO: "Retirado" };
 
@@ -152,6 +156,9 @@ export default function Existencias({ yo }: { yo: UsuarioSesion }) {
                         <td className="num">{l.cantidad}</td>
                         <td className="num">
                           {puedeAjustar && !actual.controlado && l.ubicacionId !== null && <button className="btn-secondary btn-sm" onClick={() => abrirAccion({ tipo: "ajuste", lote: l })}>Ajustar</button>}
+                          {puedeAjustar && !actual.controlado && l.ubicacionId !== null && l.cantidad > 0 && l.ubicacion !== UBICACION_DEVOLUCIONES && ubicaciones.length > 1 && (
+                            <button className="btn-secondary btn-sm" onClick={() => abrirAccion({ tipo: "traslado", lote: l })}>Trasladar</button>
+                          )}
                           {puedeEstado && <button className="btn-secondary btn-sm" onClick={() => abrirAccion({ tipo: "estado", lote: l })}>Estado</button>}
                         </td>
                       </tr>
@@ -165,7 +172,8 @@ export default function Existencias({ yo }: { yo: UsuarioSesion }) {
         )}
       />
       {actual && accion && (
-        <Dialogo titulo={accion.tipo === "ajuste" ? "Ajustar lote" : accion.tipo === "estado" ? "Estado del lote" : "Saldo inicial"} alCerrar={cerrarAccion}>
+        <Dialogo titulo={accion.tipo === "ajuste" ? "Ajustar lote" : accion.tipo === "estado" ? "Estado del lote" : accion.tipo === "traslado" ? "Trasladar lote" : "Saldo inicial"} alCerrar={cerrarAccion}>
+          {accion.tipo === "traslado" && <FormTraslado lote={accion.lote} unidad={actual.unidadBase} ubicaciones={ubicaciones} hacer={hacer} alCerrar={cerrarAccion} />}
           {accion.tipo === "ajuste" && <FormAjuste lote={accion.lote} unidad={actual.unidadBase} hacer={hacer} alCerrar={cerrarAccion} />}
           {accion.tipo === "estado" && <FormEstado lote={accion.lote} hacer={hacer} alCerrar={cerrarAccion} />}
           {accion.tipo === "entrada" && <FormEntrada producto={actual} ubicaciones={ubicaciones} hacer={hacer} alCerrar={cerrarAccion} />}
@@ -219,6 +227,44 @@ function FormAjuste({ lote, unidad, hacer, alCerrar }: { lote: FilaLote; unidad:
       </label>
       <div className="fila">
         <button className="btn-primary" disabled={!valido}>Registrar</button>
+        <button type="button" onClick={alCerrar}>Cancelar</button>
+      </div>
+    </form>
+  );
+}
+
+function FormTraslado({ lote, unidad, ubicaciones, hacer, alCerrar }: { lote: FilaLote; unidad: string; ubicaciones: FilaUbicacion[]; hacer: Hacer; alCerrar: () => void }) {
+  const destinos = ubicaciones.filter((u) => u.id !== lote.ubicacionId && u.nombre !== UBICACION_DEVOLUCIONES);
+  const [hacia, setHacia] = useState<number | "">(destinos[0]?.id ?? "");
+  const [cantidad, setCantidad] = useState(String(lote.cantidad));
+  const [motivo, setMotivo] = useState("");
+  const clave = useClave();
+  const n = Number(cantidad);
+  const valido = hacia !== "" && Number.isInteger(n) && n > 0 && n <= lote.cantidad;
+  const destino = destinos.find((u) => u.id === hacia);
+
+  async function enviar(e: FormEvent) {
+    e.preventDefault();
+    const ok = await hacer(
+      () => api.trasladarStock({ loteId: lote.loteId, desdeUbicacionId: lote.ubicacionId!, haciaUbicacionId: Number(hacia), cantidad: n, motivo: motivo.trim() || undefined, claveOperacion: clave.actual() }),
+      "Traslado registrado",
+    );
+    if (ok) clave.renovar();
+  }
+
+  return (
+    <form className="panel" onSubmit={enviar}>
+      <h3>Lote {lote.numero} · {lote.cantidad} {unidad} en {lote.ubicacion}</h3>
+      <label>Hacia
+        <select data-autofocus value={hacia} onChange={(e) => setHacia(Number(e.target.value))}>
+          {destinos.map((u) => <option key={u.id} value={u.id}>{u.nombre}{u.permiteVenta ? "" : " (no se vende desde aquí)"}</option>)}
+        </select>
+      </label>
+      <label>Cantidad ({unidad})<input value={cantidad} inputMode="numeric" onChange={(e) => setCantidad(e.target.value)} /></label>
+      <label>Motivo (opcional)<input value={motivo} onChange={(e) => setMotivo(e.target.value)} /></label>
+      {destino && !destino.permiteVenta && <p className="vacio">Lo que pase a «{destino.nombre}» deja de contar como vendible hasta que vuelva a una ubicación de venta.</p>}
+      <div className="fila">
+        <button className="btn-primary" disabled={!valido}>Trasladar</button>
         <button type="button" onClick={alCerrar}>Cancelar</button>
       </div>
     </form>

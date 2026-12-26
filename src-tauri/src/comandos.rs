@@ -3,7 +3,7 @@
 
 use crate::aplicacion::inicio::{PUNTO_VENTA_PROVISIONAL, UBICACION_MOSTRADOR};
 use crate::aplicacion::seguridad::{self, UsuarioSesion};
-use crate::aplicacion::{caja, catalogo, compras, configuracion, consulta, devoluciones, laboratorios, productos, stock, usuarios, venta};
+use crate::aplicacion::{caja, catalogo, compras, configuracion, consulta, devoluciones, laboratorios, productos, stock, ubicaciones, usuarios, venta};
 use crate::error::{ErrorApp, Resultado};
 use crate::{Bd, Rutas, SesionActiva, Sesiones};
 use rusqlite::Connection;
@@ -631,6 +631,56 @@ pub fn cambiar_estado_lote(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, lo
     con_sesion(&bd, &ses, Requisito::Permiso("stock.lote_estado"), |c, u, ahora| {
         let puede_reactivar = seguridad::permisos_de(c, u.id)?.contains("stock.reactivar_retirado");
         stock::cambiar_estado_lote(c, lote_id, &estado, &motivo, puede_reactivar, u.id, ahora)
+    })
+}
+
+#[tauri::command]
+pub fn listar_ubicaciones_admin(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>) -> Resultado<Vec<ubicaciones::FilaUbicacionAdmin>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ver"), |c, _, _| ubicaciones::listar(c))
+}
+
+#[tauri::command]
+pub fn crear_ubicacion(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, nombre: String, tipo: String, permite_venta: bool) -> Resultado<i64> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ajustar"), |c, u, ahora| ubicaciones::crear(c, &nombre, &tipo, permite_venta, u.id, ahora))
+}
+
+#[tauri::command]
+pub fn editar_ubicacion(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, ubicacion_id: i64, nombre: String, tipo: String, permite_venta: bool) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ajustar"), |c, u, ahora| ubicaciones::editar(c, ubicacion_id, &nombre, &tipo, permite_venta, u.id, ahora))
+}
+
+#[tauri::command]
+pub fn cambiar_activo_ubicacion(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, ubicacion_id: i64, activo: bool) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ajustar"), |c, u, ahora| ubicaciones::cambiar_activo(c, ubicacion_id, activo, u.id, ahora))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrasladoDto {
+    pub lote_id: i64,
+    pub desde_ubicacion_id: i64,
+    pub hacia_ubicacion_id: i64,
+    pub cantidad: i64,
+    pub motivo: Option<String>,
+    pub clave_operacion: String,
+}
+
+#[tauri::command]
+pub fn trasladar_stock(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, traslado: TrasladoDto) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ajustar"), |c, u, ahora| {
+        ubicaciones::trasladar(
+            c,
+            &ubicaciones::Traslado {
+                lote_id: traslado.lote_id,
+                desde_ubicacion_id: traslado.desde_ubicacion_id,
+                hacia_ubicacion_id: traslado.hacia_ubicacion_id,
+                cantidad: traslado.cantidad,
+                motivo: traslado.motivo.as_deref(),
+                clave_operacion: &traslado.clave_operacion,
+            },
+            u.id,
+            ahora,
+        )
     })
 }
 

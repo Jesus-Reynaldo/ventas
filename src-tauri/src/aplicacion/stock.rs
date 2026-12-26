@@ -133,7 +133,7 @@ pub fn ubicaciones(c: &Connection) -> Resultado<Vec<FilaUbicacion>> {
 }
 
 /// ¿El producto lleva libro de control? Sus movimientos de stock requieren asiento en el libro (Fase 4).
-fn exigir_no_controlado(c: &Connection, producto_id: i64) -> Resultado<()> {
+pub(crate) fn exigir_no_controlado(c: &Connection, producto_id: i64) -> Resultado<()> {
     let libro: Option<i64> = c
         .query_row(
             "SELECT cc.requiere_libro FROM producto p JOIN categoria_control cc ON cc.id = p.categoria_control_id WHERE p.id = ?",

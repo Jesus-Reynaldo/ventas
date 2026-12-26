@@ -12,6 +12,7 @@ pub mod laboratorios;
 pub mod productos;
 pub mod seguridad;
 pub mod stock;
+pub mod ubicaciones;
 pub mod usuarios;
 pub mod venta;
 
