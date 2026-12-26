@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Maestro } from "./ui";
+import { DevolucionesProveedor, PorPagar } from "./CuentasProveedor";
 import {
   api, aCentavos, bs, mensajeDeError,
   type DetalleCompra, type FilaCompra, type FilaPresentacion, type FilaProducto, type FilaProveedor, type FilaUbicacion, type UsuarioSesion,
@@ -17,15 +18,31 @@ function hoyLocal(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+/** "5,2" o "-1.5" a décimas de °C; null si no es válido. */
+function aDecimas(texto: string): number | null {
+  const m = texto.trim().replace(",", ".").match(/^(-?)(\d+)(?:\.(\d))?$/);
+  if (!m) return null;
+  const v = Number(m[2]) * 10 + Number(m[3] ?? 0);
+  return m[1] ? -v : v;
+}
+
+const aGrados = (decimas: number) => (decimas / 10).toFixed(1).replace(".", ",");
+
 export default function Compras({ yo }: { yo: UsuarioSesion }) {
-  const [seccion, setSeccion] = useState<"compras" | "proveedores">("compras");
+  const puedePagos = yo.permisos.includes("compras.pagos");
+  const [seccion, setSeccion] = useState<"compras" | "por-pagar" | "devoluciones" | "proveedores">("compras");
   return (
     <>
       <div className="subtabs">
         <button aria-pressed={seccion === "compras"} onClick={() => setSeccion("compras")}>Compras</button>
+        {puedePagos && <button aria-pressed={seccion === "por-pagar"} onClick={() => setSeccion("por-pagar")}>Por pagar</button>}
+        {puedePagos && <button aria-pressed={seccion === "devoluciones"} onClick={() => setSeccion("devoluciones")}>Devoluciones al proveedor</button>}
         <button aria-pressed={seccion === "proveedores"} onClick={() => setSeccion("proveedores")}>Proveedores</button>
       </div>
-      {seccion === "compras" ? <ListaCompras yo={yo} /> : <Proveedores />}
+      {seccion === "compras" ? <ListaCompras yo={yo} />
+        : seccion === "por-pagar" ? <PorPagar />
+        : seccion === "devoluciones" ? <DevolucionesProveedor />
+        : <Proveedores />}
     </>
   );
 }
@@ -141,6 +158,8 @@ function Vista({ d, puedeConfirmar, alEditar, alRecibir, alCancelar }: { d: Deta
                 {l.producto}<br />
                 <small>
                   {l.cantidad} × {l.presentacion}{l.bonificacion > 0 && ` + ${l.bonificacion} de regalo`} = {l.cantidadBase} {l.unidadBase}
+                  {l.descuentoCentavos > 0 && ` · descuento ${bs(l.descuentoCentavos)}`}
+                  {l.cadenaFrio && l.temperaturaDc !== null && <> · <span className="badge info">{aGrados(l.temperaturaDc)} °C</span></>}
                   {l.lotes.map((x) => <span key={x.numero}><br />Lote {x.numero}{x.vencimiento && ` (vence ${x.vencimiento})`}: {x.cantidadBase} · {bs(x.costoCentavos)} · {x.ubicacion}</span>)}
                   {l.excepcionMotivo && <><br /><span className="badge warning">Excepción</span> {l.excepcionMotivo}</>}
                 </small>
@@ -171,6 +190,9 @@ interface LineaForm {
   bonificacion: string;
   bruto: string;
   descuento: string;
+  cadenaFrio: boolean;
+  /** En °C, como lo escribe la persona ("5,2"). */
+  temperatura: string;
 }
 
 const aBs = (centavos: number) => (centavos / 100).toFixed(2);
@@ -186,10 +208,13 @@ function FormCompra({ inicial, proveedores, alGuardar, alCerrar }: { inicial: De
   const [pagarHasta, setPagarHasta] = useState(c?.pagarHasta ?? "");
   const [observacion, setObservacion] = useState(c?.observacion ?? "");
   const [totalDoc, setTotalDoc] = useState(c ? aBs(c.totalCentavos) : "");
+  // Al guardar, el descuento global ya quedó repartido en las líneas: al editar se ve dentro de cada descuento.
+  const [descGlobal, setDescGlobal] = useState("");
   const [lineas, setLineas] = useState<LineaForm[]>(
     inicial?.lineas.map((l) => ({
       presentacionId: l.presentacionId, etiqueta: `${l.producto} · ${l.presentacion}`, cantidad: String(l.cantidad), bonificacion: String(l.bonificacion),
-      bruto: aBs(l.costoBrutoCentavos), descuento: aBs(l.descuentoCentavos),
+      bruto: aBs(l.costoBrutoCentavos), descuento: aBs(l.descuentoCentavos), cadenaFrio: l.cadenaFrio,
+      temperatura: l.temperaturaDc !== null ? aGrados(l.temperaturaDc) : "",
     })) ?? [],
   );
   const [error, setError] = useState("");
@@ -197,7 +222,9 @@ function FormCompra({ inicial, proveedores, alGuardar, alCerrar }: { inicial: De
 
   const cambia = (i: number, k: keyof LineaForm, v: string) => setLineas(lineas.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
   const neto = (l: LineaForm) => (aCentavos(l.bruto) ?? 0) - (aCentavos(l.descuento || "0") ?? 0);
-  const suma = lineas.reduce((a, l) => a + neto(l), 0);
+  const sumaLineas = lineas.reduce((a, l) => a + neto(l), 0);
+  const descuentoGlobal = descGlobal.trim() === "" ? 0 : aCentavos(descGlobal);
+  const suma = sumaLineas - (descuentoGlobal ?? 0);
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
@@ -206,6 +233,7 @@ function FormCompra({ inicial, proveedores, alGuardar, alCerrar }: { inicial: De
     if (lineas.length === 0) return setError("Agregue al menos una línea");
     const total = totalDoc.trim() === "" ? suma : aCentavos(totalDoc);
     if (total === null) return setError("El total del documento no es válido");
+    if (descuentoGlobal === null) return setError("El descuento global no es válido");
     const ls = [];
     for (const [i, l] of lineas.entries()) {
       const cantidad = Number(l.cantidad), bonificacion = Number(l.bonificacion || "0");
@@ -213,12 +241,14 @@ function FormCompra({ inicial, proveedores, alGuardar, alCerrar }: { inicial: De
       if (!Number.isInteger(cantidad) || cantidad < 1) return setError(`Línea ${i + 1}: la cantidad debe ser 1 o más`);
       if (!Number.isInteger(bonificacion) || bonificacion < 0) return setError(`Línea ${i + 1}: la bonificación no es válida`);
       if (bruto === null || descuento === null) return setError(`Línea ${i + 1}: el costo o el descuento no es válido`);
-      ls.push({ presentacionId: l.presentacionId, cantidad, bonificacion, costoBrutoCentavos: bruto, descuentoCentavos: descuento });
+      const temperaturaDc = l.cadenaFrio ? aDecimas(l.temperatura) : null;
+      if (l.cadenaFrio && temperaturaDc === null) return setError(`Línea ${i + 1}: anote la temperatura al recibir (cadena de frío), por ejemplo 5,2`);
+      ls.push({ presentacionId: l.presentacionId, cantidad, bonificacion, costoBrutoCentavos: bruto, descuentoCentavos: descuento, temperaturaDc });
     }
     setOcupado(true);
     try {
       const id = await api.guardarCompraBorrador(c?.compraId ?? null, {
-        proveedorId, docTipo, docNumero: docNumero.trim(), docAutorizacion: docAut.trim() || undefined, docFecha, totalDocumentoCentavos: total,
+        proveedorId, docTipo, docNumero: docNumero.trim(), docAutorizacion: docAut.trim() || undefined, docFecha, totalDocumentoCentavos: total, descuentoGlobalCentavos: descuentoGlobal,
         condicion, pagarHasta: condicion === "CREDITO" ? pagarHasta || undefined : undefined, observacion: observacion.trim() || undefined, lineas: ls,
       });
       alGuardar(id);
@@ -256,7 +286,7 @@ function FormCompra({ inicial, proveedores, alGuardar, alCerrar }: { inicial: De
       </div>
 
       <h3>Productos</h3>
-      <SelectorPresentacion alElegir={(pr, nombre) => setLineas([...lineas, { presentacionId: pr.presentacionId, etiqueta: `${nombre} · ${pr.nombre}`, cantidad: "1", bonificacion: "0", bruto: "", descuento: "0" }])} />
+      <SelectorPresentacion alElegir={(pr, p) => setLineas([...lineas, { presentacionId: pr.presentacionId, etiqueta: `${p.nombre} · ${pr.nombre}`, cantidad: "1", bonificacion: "0", bruto: "", descuento: "0", cadenaFrio: p.cadenaFrio, temperatura: "" }])} />
       {lineas.length === 0 ? <p className="vacio">Busque un producto para agregarlo.</p> : (
         <div className="tabla">
         <table>
@@ -264,7 +294,15 @@ function FormCompra({ inicial, proveedores, alGuardar, alCerrar }: { inicial: De
           <tbody>
             {lineas.map((l, i) => (
               <tr key={i}>
-                <td>{l.etiqueta}</td>
+                <td>
+                  {l.etiqueta}
+                  {l.cadenaFrio && (
+                    <label className="fila">
+                      <small>Cadena de frío: temperatura al recibir (°C)</small>
+                      <input className="cant" value={l.temperatura} inputMode="decimal" placeholder="5,0" onChange={(e) => cambia(i, "temperatura", e.target.value)} aria-label={`Temperatura al recibir (°C): ${l.etiqueta}`} />
+                    </label>
+                  )}
+                </td>
                 <td><input className="cant" value={l.cantidad} inputMode="numeric" onChange={(e) => cambia(i, "cantidad", e.target.value)} title="Cantidad" aria-label={`Cantidad: ${l.etiqueta}`} /></td>
                 <td><input className="cant" value={l.bonificacion} inputMode="numeric" onChange={(e) => cambia(i, "bonificacion", e.target.value)} title="Bonificadas (regalo)" aria-label={`Bonificadas (regalo): ${l.etiqueta}`} /></td>
                 <td><input className="cant" value={l.bruto} inputMode="decimal" placeholder="Costo" onChange={(e) => cambia(i, "bruto", e.target.value)} title="Costo total de la línea (Bs)" aria-label={`Costo total de la línea (Bs): ${l.etiqueta}`} /></td>
@@ -277,8 +315,12 @@ function FormCompra({ inicial, proveedores, alGuardar, alCerrar }: { inicial: De
         </table>
         </div>
       )}
-      <p className="total">Suma de líneas {bs(suma)}</p>
-      <label>Total que dice el documento (Bs; vacío = la suma)<input value={totalDoc} inputMode="decimal" onChange={(e) => setTotalDoc(e.target.value)} placeholder={aBs(suma)} /></label>
+      <div className="dos-campos">
+        <label>Descuento global del documento (Bs; opcional)<input value={descGlobal} inputMode="decimal" onChange={(e) => setDescGlobal(e.target.value)} placeholder="0,00" /></label>
+        <label>Total que dice el documento (Bs; vacío = la suma)<input value={totalDoc} inputMode="decimal" onChange={(e) => setTotalDoc(e.target.value)} placeholder={aBs(suma)} /></label>
+      </div>
+      {(descuentoGlobal ?? 0) > 0 && <p className="vacio">El descuento global se reparte entre las líneas según su neto, para que el costo de cada lote ya lo incluya.</p>}
+      <p className="total">{(descuentoGlobal ?? 0) > 0 ? `Suma de líneas ${bs(sumaLineas)} − descuento ${bs(descuentoGlobal ?? 0)} = ${bs(suma)}` : `Suma de líneas ${bs(suma)}`}</p>
       {error && <p className="error">{error}</p>}
       <div className="fila">
         <button className="btn-primary" disabled={ocupado || !docNumero.trim() || lineas.length === 0}>Guardar borrador</button>
@@ -289,7 +331,7 @@ function FormCompra({ inicial, proveedores, alGuardar, alCerrar }: { inicial: De
 }
 
 /** Busca un producto y deja elegir una de sus presentaciones. */
-function SelectorPresentacion({ alElegir }: { alElegir: (p: FilaPresentacion, nombreProducto: string) => void }) {
+function SelectorPresentacion({ alElegir }: { alElegir: (p: FilaPresentacion, producto: FilaProducto) => void }) {
   const [texto, setTexto] = useState("");
   const [productos, setProductos] = useState<FilaProducto[]>([]);
   const [abierto, setAbierto] = useState<FilaProducto | null>(null);
@@ -319,7 +361,7 @@ function SelectorPresentacion({ alElegir }: { alElegir: (p: FilaPresentacion, no
           <p className="vacio">{abierto.nombre}: elija la presentación que viene en el documento</p>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {presentaciones.map((pr) => (
-              <button type="button" key={pr.presentacionId} onClick={() => { alElegir(pr, abierto.nombre); setAbierto(null); setTexto(""); setProductos([]); }}>
+              <button type="button" key={pr.presentacionId} onClick={() => { alElegir(pr, abierto); setAbierto(null); setTexto(""); setProductos([]); }}>
                 {pr.nombre}{pr.factor > 1 ? ` (x${pr.factor})` : ""}
               </button>
             ))}
@@ -370,6 +412,7 @@ function Recepcion({ d, ubicaciones, alConfirmar, alCerrar }: { d: DetalleCompra
             <hr />
             <b>{l.producto}</b>
             <small>{l.cantidad} × {l.presentacion}{l.bonificacion > 0 && ` + ${l.bonificacion} de regalo`} = {l.cantidadBase} {l.unidadBase} · {bs(l.costoNetoCentavos)}</small>
+            {l.cadenaFrio && l.temperaturaDc !== null && <small>Cadena de frío: llegó a {aGrados(l.temperaturaDc)} °C. Si está fuera del rango permitido, recíbala en una ubicación de cuarentena.</small>}
             <label>Ubicación
               <select value={ubic[l.linea]} onChange={(e) => setUbic({ ...ubic, [l.linea]: Number(e.target.value) })}>
                 {ubicaciones.map((u) => <option key={u.id} value={u.id}>{u.nombre}</option>)}

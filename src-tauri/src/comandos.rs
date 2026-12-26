@@ -3,7 +3,7 @@
 
 use crate::aplicacion::inicio::{PUNTO_VENTA_PROVISIONAL, UBICACION_MOSTRADOR};
 use crate::aplicacion::seguridad::{self, UsuarioSesion};
-use crate::aplicacion::{caja, catalogo, compras, configuracion, consulta, devoluciones, laboratorios, productos, stock, ubicaciones, usuarios, venta};
+use crate::aplicacion::{caja, catalogo, compras, configuracion, consulta, cuentas_proveedor, devoluciones, laboratorios, productos, stock, ubicaciones, usuarios, venta};
 use crate::error::{ErrorApp, Resultado};
 use crate::{Bd, Rutas, SesionActiva, Sesiones};
 use rusqlite::Connection;
@@ -809,6 +809,8 @@ pub struct CompraDto {
     pub doc_autorizacion: Option<String>,
     pub doc_fecha: String,
     pub total_documento_centavos: i64,
+    #[serde(default)]
+    pub descuento_global_centavos: i64,
     pub condicion: String,
     pub pagar_hasta: Option<String>,
     pub observacion: Option<String>,
@@ -823,6 +825,99 @@ pub struct LineaCompraDto {
     pub bonificacion: i64,
     pub costo_bruto_centavos: i64,
     pub descuento_centavos: i64,
+    pub temperatura_dc: Option<i64>,
+}
+
+// ---------------------------------------------------------------- Pagos y devoluciones al proveedor
+
+#[tauri::command]
+pub fn listar_por_pagar(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, solo_pendientes: bool) -> Resultado<Vec<cuentas_proveedor::FilaPorPagar>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("compras.pagos"), |c, _, ahora| cuentas_proveedor::por_pagar(c, ahora, solo_pendientes))
+}
+
+#[tauri::command]
+pub fn pagos_compra(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, compra_id: i64) -> Resultado<Vec<cuentas_proveedor::FilaPago>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("compras.pagos"), |c, _, _| cuentas_proveedor::pagos(c, compra_id))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PagoProveedorDto {
+    pub compra_id: i64,
+    pub monto_centavos: i64,
+    pub medio_pago_id: i64,
+    pub referencia: Option<String>,
+    pub observacion: Option<String>,
+}
+
+#[tauri::command]
+pub fn registrar_pago_proveedor(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, pago: PagoProveedorDto) -> Resultado<i64> {
+    con_sesion(&bd, &ses, Requisito::Permiso("compras.pagos"), |c, u, ahora| {
+        cuentas_proveedor::registrar_pago(
+            c,
+            &cuentas_proveedor::NuevoPago {
+                compra_id: pago.compra_id,
+                monto_centavos: pago.monto_centavos,
+                medio_pago_id: pago.medio_pago_id,
+                referencia: pago.referencia.as_deref(),
+                observacion: pago.observacion.as_deref(),
+            },
+            u.id,
+            ahora,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn lotes_devolvibles_proveedor(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, proveedor_id: i64, compra_id: Option<i64>) -> Resultado<Vec<cuentas_proveedor::LoteDevolvible>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("compras.pagos"), |c, _, _| cuentas_proveedor::lotes_devolvibles(c, proveedor_id, compra_id))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoteADevolverDto {
+    pub lote_id: i64,
+    pub ubicacion_id: i64,
+    pub cantidad: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DevolucionProveedorDto {
+    pub proveedor_id: i64,
+    pub compra_id: Option<i64>,
+    pub motivo: String,
+    pub documento: String,
+    pub credito_centavos: i64,
+    pub observacion: Option<String>,
+    pub lotes: Vec<LoteADevolverDto>,
+    pub clave_operacion: String,
+}
+
+#[tauri::command]
+pub fn registrar_devolucion_proveedor(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, devolucion: DevolucionProveedorDto) -> Resultado<i64> {
+    con_sesion(&bd, &ses, Requisito::Permiso("compras.pagos"), |c, u, ahora| {
+        cuentas_proveedor::registrar_devolucion(
+            c,
+            &cuentas_proveedor::NuevaDevolucionProveedor {
+                proveedor_id: devolucion.proveedor_id,
+                compra_id: devolucion.compra_id,
+                motivo: &devolucion.motivo,
+                documento: &devolucion.documento,
+                credito_centavos: devolucion.credito_centavos,
+                observacion: devolucion.observacion.as_deref(),
+                lotes: devolucion.lotes.iter().map(|l| cuentas_proveedor::LoteADevolver { lote_id: l.lote_id, ubicacion_id: l.ubicacion_id, cantidad: l.cantidad }).collect(),
+                clave_operacion: &devolucion.clave_operacion,
+            },
+            u.id,
+            ahora,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn listar_devoluciones_proveedor(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, proveedor_id: Option<i64>) -> Resultado<Vec<cuentas_proveedor::FilaDevolucionProveedor>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("compras.pagos"), |c, _, _| cuentas_proveedor::listar_devoluciones(c, proveedor_id))
 }
 
 #[tauri::command]
@@ -848,6 +943,7 @@ pub fn guardar_compra_borrador(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>
                 bonificacion: l.bonificacion,
                 costo_bruto_centavos: l.costo_bruto_centavos,
                 descuento_centavos: l.descuento_centavos,
+                temperatura_dc: l.temperatura_dc,
             })
             .collect();
         compras::guardar_borrador(
@@ -860,6 +956,7 @@ pub fn guardar_compra_borrador(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>
                 doc_autorizacion: compra.doc_autorizacion.as_deref(),
                 doc_fecha: &compra.doc_fecha,
                 total_documento_centavos: compra.total_documento_centavos,
+                descuento_global_centavos: compra.descuento_global_centavos,
                 condicion: &compra.condicion,
                 pagar_hasta: compra.pagar_hasta.as_deref(),
                 observacion: compra.observacion.as_deref(),

@@ -225,6 +225,7 @@ export interface FilaProducto {
   laboratorio: string | null;
   lineaId: number | null;
   linea: string | null;
+  cadenaFrio: boolean;
 }
 
 export interface FilaLinea {
@@ -300,6 +301,8 @@ export interface LineaCompra {
   costoNetoCentavos: number;
   costoRefCentavos: number | null;
   manejaVencimiento: boolean;
+  cadenaFrio: boolean;
+  temperaturaDc: number | null;
   excepcionMotivo: string | null;
   lotes: LoteDeLinea[];
 }
@@ -316,10 +319,63 @@ export interface CompraNueva {
   docAutorizacion?: string;
   docFecha: string;
   totalDocumentoCentavos: number;
+  descuentoGlobalCentavos: number;
   condicion: string;
   pagarHasta?: string;
   observacion?: string;
-  lineas: { presentacionId: number; cantidad: number; bonificacion: number; costoBrutoCentavos: number; descuentoCentavos: number }[];
+  lineas: { presentacionId: number; cantidad: number; bonificacion: number; costoBrutoCentavos: number; descuentoCentavos: number; temperaturaDc: number | null }[];
+}
+
+export interface FilaPorPagar {
+  compraId: number;
+  proveedorId: number;
+  proveedor: string;
+  documento: string;
+  docFecha: string;
+  condicion: string;
+  pagarHasta: string | null;
+  totalCentavos: number;
+  pagadoCentavos: number;
+  creditoCentavos: number;
+  saldoCentavos: number;
+  situacion: "PAGADA" | "POR_PAGAR" | "VENCIDA" | "CONTADO_SIN_PAGAR";
+}
+
+export interface FilaPago {
+  pagoId: number;
+  fechaHora: string;
+  montoCentavos: number;
+  medio: string;
+  referencia: string | null;
+  usuario: string;
+  observacion: string | null;
+}
+
+export interface LoteDevolvible {
+  loteId: number;
+  producto: string;
+  unidadBase: string;
+  numero: string;
+  vencimiento: string | null;
+  estado: string;
+  ubicacionId: number;
+  ubicacion: string;
+  saldo: number;
+  maximo: number;
+}
+
+export type MotivoDevolucionProveedor = "VENCIDO" | "DANADO" | "ERROR_ENTREGA" | "RETIRO_SANITARIO" | "OTRO";
+
+export interface FilaDevolucionProveedor {
+  devolucionId: number;
+  fechaHora: string;
+  proveedor: string;
+  compra: string | null;
+  motivo: MotivoDevolucionProveedor;
+  documento: string;
+  creditoCentavos: number;
+  unidades: number;
+  usuario: string;
 }
 
 export interface RecepcionLinea {
@@ -401,6 +457,16 @@ export const api = {
   editarProveedor: (proveedorId: number, proveedor: { nombre: string; nit?: string; telefono?: string; email?: string }) =>
     llamar<void>("editar_proveedor", { proveedorId, proveedor }),
   cambiarActivoProveedor: (proveedorId: number, activo: boolean) => llamar<void>("cambiar_activo_proveedor", { proveedorId, activo }),
+  listarPorPagar: (soloPendientes: boolean) => llamar<FilaPorPagar[]>("listar_por_pagar", { soloPendientes }),
+  pagosCompra: (compraId: number) => llamar<FilaPago[]>("pagos_compra", { compraId }),
+  registrarPagoProveedor: (pago: { compraId: number; montoCentavos: number; medioPagoId: number; referencia?: string; observacion?: string }) =>
+    llamar<number>("registrar_pago_proveedor", { pago }),
+  lotesDevolviblesProveedor: (proveedorId: number, compraId: number | null) => llamar<LoteDevolvible[]>("lotes_devolvibles_proveedor", { proveedorId, compraId }),
+  registrarDevolucionProveedor: (devolucion: {
+    proveedorId: number; compraId: number | null; motivo: MotivoDevolucionProveedor; documento: string; creditoCentavos: number; observacion?: string;
+    lotes: { loteId: number; ubicacionId: number; cantidad: number }[]; claveOperacion: string;
+  }) => llamar<number>("registrar_devolucion_proveedor", { devolucion }),
+  listarDevolucionesProveedor: (proveedorId: number | null) => llamar<FilaDevolucionProveedor[]>("listar_devoluciones_proveedor", { proveedorId }),
   listarCompras: (estado?: string) => llamar<FilaCompra[]>("listar_compras", { estado: estado ?? null }),
   detalleCompra: (compraId: number) => llamar<DetalleCompra>("detalle_compra", { compraId }),
   guardarCompraBorrador: (compraId: number | null, compra: CompraNueva) => llamar<number>("guardar_compra_borrador", { compraId, compra }),

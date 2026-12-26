@@ -27,6 +27,7 @@ pub struct FilaProducto {
     pub laboratorio: Option<String>,
     pub linea_id: Option<i64>,
     pub linea: Option<String>,
+    pub cadena_frio: bool,
 }
 
 /// Productos por nombre, código interno o código de barras exacto.
@@ -37,7 +38,7 @@ pub fn listar(c: &Connection, ahora: &str, texto: &str, incluir_inactivos: bool)
                 (SELECT pp.precio_centavos FROM precio_presentacion pp JOIN presentacion pr ON pr.id = pp.presentacion_id
                   WHERE pr.producto_id = p.id AND pr.factor = 1 AND pr.activo = 1 AND pp.vigente_desde <= :ahora
                   ORDER BY pp.vigente_desde DESC LIMIT 1),
-                p.laboratorio_id, lab.nombre, p.linea_id, li.nombre
+                p.laboratorio_id, lab.nombre, p.linea_id, li.nombre, p.cadena_frio
          FROM producto p JOIN categoria_control cc ON cc.id = p.categoria_control_id
          LEFT JOIN laboratorio lab ON lab.id = p.laboratorio_id LEFT JOIN linea li ON li.id = p.linea_id
          WHERE (:inactivos = 1 OR p.activo = 1)
@@ -65,6 +66,7 @@ pub fn listar(c: &Connection, ahora: &str, texto: &str, incluir_inactivos: bool)
                 laboratorio: f.get(12)?,
                 linea_id: f.get(13)?,
                 linea: f.get(14)?,
+                cadena_frio: f.get::<_, i64>(15)? != 0,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
