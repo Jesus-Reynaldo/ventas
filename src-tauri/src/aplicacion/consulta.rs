@@ -92,9 +92,9 @@ pub fn datos_ticket(c: &Connection, venta_id: i64) -> Resultado<crate::dominio::
         )
         .optional()?
         .ok_or_else(|| crate::error::ErrorApp::NoEncontrado(format!("venta {venta_id}")))?;
-    let mut st = c.prepare("SELECT descripcion, cantidad, precio_unitario_centavos, neto_centavos FROM venta_detalle WHERE venta_id = ? ORDER BY linea")?;
+    let mut st = c.prepare("SELECT descripcion, cantidad, precio_unitario_centavos, bruto_centavos FROM venta_detalle WHERE venta_id = ? ORDER BY linea")?;
     let lineas = st
-        .query_map([venta_id], |f| Ok(LineaTicket { descripcion: f.get(0)?, cantidad: f.get(1)?, precio_centavos: f.get(2)?, neto_centavos: f.get(3)? }))?
+        .query_map([venta_id], |f| Ok(LineaTicket { descripcion: f.get(0)?, cantidad: f.get(1)?, precio_centavos: f.get(2)?, importe_centavos: f.get(3)? }))?
         .collect::<Result<Vec<_>, _>>()?;
     let mut st = c.prepare(
         "SELECT m.nombre, p.monto_centavos, p.entregado_centavos FROM pago p JOIN medio_pago m ON m.id = p.medio_pago_id WHERE p.venta_id = ? ORDER BY p.id",
@@ -120,7 +120,7 @@ mod pruebas_ticket {
             categoria: "LIBRE", es_antimicrobiano: false, unidad_base: "frasco", precio_base_centavos: 850 }, 1, "2026-01-01 00:00:00").unwrap();
         catalogo::registrar_entrada(&mut c, &catalogo::EntradaStock { producto_id: p.producto_id, numero_lote: "L", vencimiento: Some("2027-01-01"),
             ubicacion_id: 1, cantidad_base: 5, tipo: "COMPRA", clave_operacion: "e" }, 1, "2026-12-01 13:00:00").unwrap();
-        let r = venta::confirmar_venta(&mut c, &venta::NuevaVenta { clave_operacion: "v".into(), punto_venta_id: 1, turno_id: t, usuario_id: 1,
+        let r = venta::confirmar_venta(&mut c, &venta::NuevaVenta { clave_operacion: "v".into(), punto_venta_id: 1, turno_id: t, usuario_id: 1, descuento: None, fidelidad: None,
             lineas: vec![venta::LineaVenta { presentacion_id: p.presentacion_base_id, cantidad: 2 }],
             pagos: vec![venta::PagoVenta { medio_pago_id: 1, monto_centavos: 1700, entregado_centavos: 2000, referencia: None }] },
             "2026-12-01 14:30:00").unwrap();

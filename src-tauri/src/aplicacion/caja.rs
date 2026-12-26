@@ -158,7 +158,7 @@ mod pruebas {
         catalogo::registrar_entrada(&mut c, &catalogo::EntradaStock { producto_id: p.producto_id, numero_lote: "L", vencimiento: Some("2027-01-01"),
             ubicacion_id: 1, cantidad_base: 50, tipo: "COMPRA", clave_operacion: "e" }, 1, T0).unwrap();
         let v = |clave: &str, cant, medio, ref_: Option<&str>| venta::NuevaVenta {
-            clave_operacion: clave.into(), punto_venta_id: 1, turno_id: turno, usuario_id: 1,
+            clave_operacion: clave.into(), punto_venta_id: 1, turno_id: turno, usuario_id: 1, descuento: None, fidelidad: None,
             lineas: vec![venta::LineaVenta { presentacion_id: p.presentacion_base_id, cantidad: cant }],
             pagos: vec![venta::PagoVenta { medio_pago_id: medio, monto_centavos: cant * 100, entregado_centavos: cant * 100, referencia: ref_.map(Into::into) }],
         };

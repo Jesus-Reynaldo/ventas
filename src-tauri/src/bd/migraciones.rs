@@ -19,6 +19,7 @@ const MIGRACIONES: &[Migracion] = &[
     Migracion { version: 5, nombre: "facturacion_siat", sql: include_str!("../../migraciones/005_facturacion_siat.sql") },
     Migracion { version: 6, nombre: "compras_proveedores", sql: include_str!("../../migraciones/006_compras_proveedores.sql") },
     Migracion { version: 7, nombre: "usuarios_permisos", sql: include_str!("../../migraciones/007_usuarios_permisos.sql") },
+    Migracion { version: 8, nombre: "conteo_fisico", sql: include_str!("../../migraciones/008_conteo_fisico.sql") },
 ];
 
 /// Última versión que conoce esta aplicación.

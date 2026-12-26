@@ -9,6 +9,7 @@
 //! productos con libro de control (Fase 4, recetas), y autorización de un supervisor para el cajero.
 
 use super::auditoria::{self, Evento};
+use super::puntos;
 use super::{escritura, requerir_texto};
 use crate::error::{ErrorApp, Resultado};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -52,6 +53,8 @@ struct Linea {
     cantidad: i64,
     neto: i64,
     devuelta: i64,
+    elegible: bool,
+    canje: i64,
 }
 
 /// Neto acumulado que corresponde a haber devuelto `q` de `total` unidades de una línea: proporcional y,
@@ -85,8 +88,9 @@ pub fn registrar(c: &mut Connection, d: &DevolucionNueva, usuario_id: i64, ahora
     if estado == "ANULADA" {
         return Err(ErrorApp::Validacion("La venta ya está anulada".into()));
     }
-    if adicional > 0 || programa.is_some() {
-        return Err(ErrorApp::NoSoportado("Las ventas con puntos o descuento adicional se devuelven cuando llegue esa parte (promociones y puntos)".into()));
+    // El descuento adicional solo viene del canje de puntos, que exige programa.
+    if adicional > 0 && programa.is_none() {
+        return Err(ErrorApp::NoSoportado("La venta tiene un descuento adicional que no es un canje de puntos".into()));
     }
     let turno: i64 = tx
         .query_row("SELECT id FROM turno_caja WHERE usuario_id = ? AND estado = 'ABIERTO'", [usuario_id], |f| f.get(0))
@@ -95,29 +99,28 @@ pub fn registrar(c: &mut Connection, d: &DevolucionNueva, usuario_id: i64, ahora
 
     let mut st = tx.prepare(
         "SELECT d.id, d.linea, d.descripcion, d.factor, d.cantidad, d.neto_centavos, d.canje_asignado_centavos, cc.libro,
-                coalesce((SELECT sum(dd.cantidad) FROM devolucion_detalle dd WHERE dd.venta_detalle_id = d.id), 0)
+                coalesce((SELECT sum(dd.cantidad) FROM devolucion_detalle dd WHERE dd.venta_detalle_id = d.id), 0), d.elegible_puntos
          FROM venta_detalle d JOIN categoria_control cc ON cc.id = d.categoria_control_id
          WHERE d.venta_id = ? ORDER BY d.linea",
     )?;
     let lineas = st
         .query_map([d.venta_id], |f| {
             Ok((
-                Linea { id: f.get(0)?, numero: f.get(1)?, descripcion: f.get(2)?, factor: f.get(3)?, cantidad: f.get(4)?, neto: f.get(5)?, devuelta: f.get(8)? },
-                f.get::<_, i64>(6)?,
+                Linea {
+                    id: f.get(0)?, numero: f.get(1)?, descripcion: f.get(2)?, factor: f.get(3)?, cantidad: f.get(4)?, neto: f.get(5)?, devuelta: f.get(8)?,
+                    elegible: f.get::<_, i64>(9)? != 0, canje: f.get(6)?,
+                },
                 f.get::<_, Option<String>>(7)?,
             ))
         })?
         .collect::<Result<Vec<_>, _>>()?;
     drop(st);
-    for (l, canje, libro) in &lineas {
-        if *canje > 0 {
-            return Err(ErrorApp::NoSoportado("Las ventas con canje de puntos se devuelven cuando llegue esa parte (promociones y puntos)".into()));
-        }
+    for (l, libro) in &lineas {
         if libro.is_some() {
             return Err(ErrorApp::NoSoportado(format!("{}: devolver productos con libro de control necesita sus asientos (Fase 4, recetas)", l.descripcion)));
         }
     }
-    let lineas: Vec<Linea> = lineas.into_iter().map(|(l, _, _)| l).collect();
+    let lineas: Vec<Linea> = lineas.into_iter().map(|(l, _)| l).collect();
 
     // Qué se devuelve: en una anulación, todo; en una devolución, lo pedido sin pasarse de lo vendido.
     let mut elegidas: Vec<(&Linea, i64)> = vec![];
@@ -146,7 +149,17 @@ pub fn registrar(c: &mut Connection, d: &DevolucionNueva, usuario_id: i64, ahora
         }
     }
 
-    let reembolso: i64 = elegidas.iter().map(|(l, q)| neto_acumulado(l.neto, l.cantidad, l.devuelta + q) - neto_acumulado(l.neto, l.cantidad, l.devuelta)).sum();
+    let neto_devuelto: i64 = elegidas.iter().map(|(l, q)| neto_acumulado(l.neto, l.cantidad, l.devuelta + q) - neto_acumulado(l.neto, l.cantidad, l.devuelta)).sum();
+    let pts = match programa {
+        Some(p) => Some(puntos_de_devolucion(&tx, d.venta_id, p, &lineas, &elegidas)?),
+        None => None,
+    };
+    let (restituir, revertir, valor_restituido) = pts.as_ref().map(|p| (p.restituir, p.revertir, p.valor_restituido)).unwrap_or((0, 0, 0));
+    // Lo restituido en puntos no se devuelve en dinero (002, "Devoluciones y anulaciones").
+    let reembolso = neto_devuelto - valor_restituido;
+    if reembolso < 0 {
+        return Err(ErrorApp::Validacion("El valor de los puntos restituidos supera lo devuelto".into()));
+    }
     let medio = if reembolso > 0 {
         let id = d.medio_pago_id.ok_or_else(|| ErrorApp::Validacion("Indique por qué medio se reembolsa".into()))?;
         let (activo, requiere_ref): (i64, i64) = tx
@@ -176,12 +189,31 @@ pub fn registrar(c: &mut Connection, d: &DevolucionNueva, usuario_id: i64, ahora
 
     tx.execute(
         "INSERT INTO devolucion(venta_id, tipo, turno_id, usuario_id, autorizado_por, fecha_hora, motivo, neto_devuelto_centavos,
-                                reembolso_centavos, medio_pago_id, referencia, clave_operacion)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-        params![d.venta_id, d.tipo, turno, usuario_id, d.autorizado_por, ahora, d.motivo.trim(), reembolso, reembolso, medio,
+                                puntos_restituidos, puntos_revertidos, reembolso_centavos, medio_pago_id, referencia, clave_operacion)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        params![d.venta_id, d.tipo, turno, usuario_id, d.autorizado_por, ahora, d.motivo.trim(), neto_devuelto, restituir, revertir, reembolso, medio,
                 d.referencia.map(str::trim).filter(|r| !r.is_empty()), d.clave_operacion],
     )?;
     let devolucion_id = tx.last_insert_rowid();
+
+    // Primero se restituye el canje y después se revierte lo ganado: así no se crea una deuda que no corresponde.
+    if let Some(p) = &pts {
+        puntos::procesar_vencimientos(&tx, p.cuenta_id, usuario_id, ahora)?;
+        if restituir > 0 {
+            let canje = p.canje_id.expect("hay puntos que restituir solo si hubo canje");
+            puntos::restituir_canje(&tx, canje, restituir, d.venta_id, d.clave_operacion, usuario_id, ahora)?;
+        }
+        if revertir > 0 {
+            if !p.permite_saldo_negativo && revertir > puntos::disponible(&tx, p.cuenta_id, ahora)? {
+                return Err(ErrorApp::Validacion("El cliente ya usó los puntos que ganó con esta venta y el programa no permite saldo negativo".into()));
+            }
+            let m = puntos::Movimiento {
+                cuenta_id: p.cuenta_id, tipo: "REVERSO_ACUMULACION", puntos: revertir, programa_id: p.programa_id, venta_id: Some(d.venta_id),
+                origen_id: p.acumulacion_id, motivo: None, clave_operacion: format!("{}:reverso", d.clave_operacion), usuario_id,
+            };
+            puntos::debitar(&tx, &m, p.acumulacion_id, ahora)?;
+        }
+    }
 
     for (l, q) in &elegidas {
         let base = q * l.factor;
@@ -231,11 +263,76 @@ pub fn registrar(c: &mut Connection, d: &DevolucionNueva, usuario_id: i64, ahora
         &tx,
         &Evento::nuevo(Some(usuario_id), if d.tipo == "ANULACION" { "VENTA_ANULADA" } else { "DEVOLUCION_REGISTRADA" })
             .entidad("venta", d.venta_id)
-            .detalle(json!({ "devolucionId": devolucion_id, "reembolsoCentavos": reembolso, "motivo": d.motivo.trim() })),
+            .detalle(json!({ "devolucionId": devolucion_id, "reembolsoCentavos": reembolso, "motivo": d.motivo.trim(), "puntosRestituidos": restituir, "puntosRevertidos": revertir })),
         ahora,
     )?;
     tx.commit()?;
     Ok(DevolucionRegistrada { devolucion_id, reembolso_centavos: reembolso, repetida: false })
+}
+
+struct PuntosDevolucion {
+    cuenta_id: i64,
+    programa_id: i64,
+    permite_saldo_negativo: bool,
+    canje_id: Option<i64>,
+    acumulacion_id: Option<i64>,
+    restituir: i64,
+    revertir: i64,
+    valor_restituido: i64,
+}
+
+/// Puntos de esta devolución con acumulados, para que varias devoluciones parciales no arrastren redondeos:
+/// la restitución del canje es proporcional al neto elegible devuelto (todo, si se devuelve todo), y se
+/// revierte lo ganado que ya no se conserva con la base elegible que queda.
+fn puntos_de_devolucion(tx: &Connection, venta_id: i64, programa_id: i64, lineas: &[Linea], elegidas: &[(&Linea, i64)]) -> Resultado<PuntosDevolucion> {
+    let (cuenta_id, programa_acum, puntos_originales): (i64, i64, i64) = tx.query_row(
+        "SELECT cuenta_id, programa_id, puntos FROM acumulacion_venta WHERE venta_id = ?",
+        [venta_id],
+        |f| Ok((f.get(0)?, f.get(1)?, f.get(2)?)),
+    )?;
+    let prog_venta = puntos::programa(tx, programa_id)?;
+    let prog_acum = puntos::programa(tx, programa_acum)?;
+    let canje: Option<(i64, i64)> = tx
+        .query_row(
+            "SELECT m.id, -m.puntos FROM descuento_aplicado a JOIN movimiento_puntos m ON m.id = a.movimiento_puntos_id WHERE a.venta_id = ? AND a.origen = 'PUNTOS'",
+            [venta_id],
+            |f| Ok((f.get(0)?, f.get(1)?)),
+        )
+        .optional()?;
+    let acumulacion_id: Option<i64> = tx
+        .query_row("SELECT id FROM movimiento_puntos WHERE venta_id = ? AND tipo = 'ACUMULACION'", [venta_id], |f| f.get(0))
+        .optional()?;
+    let (ya_restituidos, ya_revertidos): (i64, i64) = tx.query_row(
+        "SELECT coalesce(sum(puntos_restituidos), 0), coalesce(sum(puntos_revertidos), 0) FROM devolucion WHERE venta_id = ?",
+        [venta_id],
+        |f| Ok((f.get(0)?, f.get(1)?)),
+    )?;
+    // Devuelto de cada línea al terminar esta devolución.
+    let despues = |l: &Linea| l.devuelta + elegidas.iter().find(|(e, _)| e.id == l.id).map(|(_, q)| *q).unwrap_or(0);
+    let canjeados = canje.map(|c| c.1).unwrap_or(0);
+    let todo_devuelto = lineas.iter().all(|l| despues(l) >= l.cantidad);
+    let con_canje: Vec<&Linea> = lineas.iter().filter(|l| l.canje > 0 || l.elegible).collect();
+    let neto_original: i64 = con_canje.iter().map(|l| l.neto).sum();
+    let neto_devuelto: i64 = con_canje.iter().map(|l| neto_acumulado(l.neto, l.cantidad, despues(l))).sum();
+    let restituidos_total = if todo_devuelto { canjeados } else if neto_original == 0 { 0 } else { canjeados * neto_devuelto / neto_original };
+    let restituir = (restituidos_total - ya_restituidos).max(0);
+    let base_restante: i64 = lineas
+        .iter()
+        .filter(|l| l.elegible)
+        .map(|l| (l.neto - l.canje) - neto_acumulado(l.neto - l.canje, l.cantidad, despues(l)))
+        .sum();
+    let conservan = base_restante / prog_acum.centavos_por_punto;
+    let revertir = (puntos_originales - ya_revertidos - conservan).max(0);
+    Ok(PuntosDevolucion {
+        cuenta_id,
+        programa_id,
+        permite_saldo_negativo: prog_venta.permite_saldo_negativo,
+        canje_id: canje.map(|c| c.0),
+        acumulacion_id,
+        restituir,
+        revertir,
+        valor_restituido: restituir * prog_venta.valor_punto_centavos,
+    })
 }
 
 // ---------------------------------------------------------------- Consulta
@@ -484,7 +581,7 @@ mod pruebas {
         confirmar_venta(
             &mut m.c,
             &NuevaVenta {
-                clave_operacion: clave.into(), punto_venta_id: 1, turno_id: turno, usuario_id: 1,
+                clave_operacion: clave.into(), punto_venta_id: 1, turno_id: turno, usuario_id: 1, descuento: None, fidelidad: None,
                 lineas: lineas.into_iter().map(|(presentacion_id, cantidad)| LineaVenta { presentacion_id, cantidad }).collect(),
                 pagos: vec![PagoVenta { medio_pago_id: 1, monto_centavos: total, entregado_centavos: total, referencia: None }],
             },
@@ -738,5 +835,44 @@ mod pruebas {
         let baja = crate::aplicacion::stock::Ajuste { lote_id: a, ubicacion_id: dev_id, tipo: "BAJA_DANO", cantidad: 5, motivo: Some("Envase abierto"), clave_operacion: "b1" };
         crate::aplicacion::stock::ajustar(&mut m.c, &baja, 1, T2).unwrap();
         assert!(pendientes_de_revision(&m.c, T2).unwrap().is_empty());
+    }
+
+    #[test]
+    fn devolver_una_venta_con_canje_restituye_y_revierte_puntos() {
+        use crate::aplicacion::venta::Fidelidad;
+        let mut m = mundo();
+        entrada(&mut m, "A", "2027-06-30", 100, "e1");
+        let d = puntos::DatosCliente { tipo_documento: "CI", numero_documento: "1", complemento: "", nombre: "Ana", telefono: None, email: None, acepta_programa: true };
+        let ana = puntos::crear_cliente(&mut m.c, &d, 1, T0).unwrap();
+        let cuenta = puntos::cuenta_de_cliente(&m.c, ana).unwrap().unwrap();
+        puntos::ajustar(&mut m.c, ana, 300, "Inicial", "aj", 1, T0).unwrap();
+        // 20 tabletas = 30,00 con 100 puntos (10,00) de canje: paga 20,00 y gana 2 puntos.
+        let turno: i64 = m.c.query_row("SELECT id FROM turno_caja WHERE estado='ABIERTO'", [], |f| f.get(0)).unwrap();
+        let v = confirmar_venta(
+            &mut m.c,
+            &NuevaVenta {
+                clave_operacion: "v".into(), punto_venta_id: 1, turno_id: turno, usuario_id: 1, descuento: None,
+                fidelidad: Some(Fidelidad { cliente_id: ana, canje_puntos: 100 }),
+                lineas: vec![LineaVenta { presentacion_id: m.base, cantidad: 20 }],
+                pagos: vec![PagoVenta { medio_pago_id: 1, monto_centavos: 2000, entregado_centavos: 2000, referencia: None }],
+            },
+            T1,
+        )
+        .unwrap()
+        .venta_id;
+        assert_eq!(puntos::disponible(&m.c, cuenta, T1).unwrap(), 202);
+        let linea = detalles(&m, v)[0];
+        // Media venta: vuelven 50 puntos (5,00), se reembolsan 15,00 - 5,00 y se conserva 1 de los 2 ganados.
+        let r = registrar(&mut m.c, &dev("d1", v, vec![(linea, 10)]), 1, T2).unwrap();
+        assert_eq!(r.reembolso_centavos, 1000);
+        assert_eq!(puntos::disponible(&m.c, cuenta, T2).unwrap(), 202 + 50 - 1);
+        // El resto: vuelven los 50 que faltaban y se revierte el otro punto. Queda como al principio.
+        let r = registrar(&mut m.c, &dev("d2", v, vec![(linea, 10)]), 1, T2).unwrap();
+        assert_eq!(r.reembolso_centavos, 1000);
+        assert_eq!(puntos::disponible(&m.c, cuenta, T2).unwrap(), 300);
+        // Los puntos restituidos conservan el vencimiento del crédito que se había canjeado.
+        let vence: Vec<Option<String>> = m.c.prepare("SELECT DISTINCT vence_el FROM movimiento_puntos WHERE tipo = 'RESTITUCION_CANJE'").unwrap()
+            .query_map([], |f| f.get(0)).unwrap().map(|x| x.unwrap()).collect();
+        assert_eq!(vence, vec![Some("2027-12-01".to_string())]);
     }
 }

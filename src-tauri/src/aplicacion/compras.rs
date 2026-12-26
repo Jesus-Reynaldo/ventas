@@ -9,6 +9,7 @@
 
 use super::auditoria::{self, Evento};
 use super::{escritura, requerir_texto};
+use crate::dominio::descuentos::prorratear;
 use crate::error::{ErrorApp, Resultado};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::Serialize;
@@ -117,8 +118,10 @@ pub struct Cabecera<'a> {
     /// CUF o número de autorización; obligatorio en facturas.
     pub doc_autorizacion: Option<&'a str>,
     pub doc_fecha: &'a str,
-    /// Lo que dice el documento; debe coincidir con la suma de las líneas (CP5).
+    /// Lo que dice el documento; debe coincidir con la suma de las líneas menos el descuento global (CP5).
     pub total_documento_centavos: i64,
+    /// Descuento sobre el total del documento; se prorratea en los netos de las líneas al guardar (CP13).
+    pub descuento_global_centavos: i64,
     /// `CONTADO` o `CREDITO`.
     pub condicion: &'a str,
     pub pagar_hasta: Option<&'a str>,
@@ -131,6 +134,8 @@ pub struct LineaNueva {
     pub bonificacion: i64,
     pub costo_bruto_centavos: i64,
     pub descuento_centavos: i64,
+    /// Décimas de °C medidas al recibir; obligatoria en productos de cadena de frío (CF1).
+    pub temperatura_dc: Option<i64>,
 }
 
 fn fecha_valida(c: &Connection, f: &str) -> Resultado<bool> {
@@ -151,6 +156,9 @@ pub fn guardar_borrador(c: &mut Connection, compra_id: Option<i64>, cab: &Cabece
     }
     if lineas.is_empty() {
         return Err(ErrorApp::Validacion("Agregue al menos una línea".into()));
+    }
+    if cab.descuento_global_centavos < 0 {
+        return Err(ErrorApp::Validacion("El descuento global no puede ser negativo".into()));
     }
     let tx = escritura(c)?;
     if !fecha_valida(&tx, cab.doc_fecha)? {
@@ -201,6 +209,7 @@ pub fn guardar_borrador(c: &mut Connection, compra_id: Option<i64>, cab: &Cabece
         base: i64,
         bruto: i64,
         desc: i64,
+        temperatura: Option<i64>,
     }
     let mut cal = Vec::with_capacity(lineas.len());
     let mut suma_neto = 0i64;
@@ -222,8 +231,8 @@ pub fn guardar_borrador(c: &mut Connection, compra_id: Option<i64>, cab: &Cabece
         if libro.is_some() {
             return Err(ErrorApp::NoSoportado(format!("Línea {n}: la compra de productos con libro de control necesita su autorización de ingreso (Fase 4)")));
         }
-        if frio != 0 {
-            return Err(ErrorApp::NoSoportado(format!("Línea {n}: la compra de productos de cadena de frío necesita registrar la temperatura (todavía no disponible)")));
+        if frio != 0 && l.temperatura_dc.is_none() {
+            return Err(ErrorApp::Validacion(format!("Línea {n}: el producto es de cadena de frío; anote la temperatura al recibir")));
         }
         if l.cantidad < 1 {
             return Err(ErrorApp::Validacion(format!("Línea {n}: la cantidad debe ser 1 o más")));
@@ -244,11 +253,21 @@ pub fn guardar_borrador(c: &mut Connection, compra_id: Option<i64>, cab: &Cabece
             base: (l.cantidad + l.bonificacion) * factor,
             bruto: l.costo_bruto_centavos,
             desc: l.descuento_centavos,
+            temperatura: if frio != 0 { l.temperatura_dc } else { None },
         });
     }
+    if cab.descuento_global_centavos > suma_neto {
+        return Err(ErrorApp::Validacion("El descuento global supera la suma de las líneas".into()));
+    }
+    // CP13: el descuento global baja el neto de cada línea, así el costo de cada lote ya lo incluye.
+    let partes = prorratear(cab.descuento_global_centavos, &cal.iter().map(|l| l.bruto - l.desc).collect::<Vec<_>>());
+    for (l, parte) in cal.iter_mut().zip(partes) {
+        l.desc += parte;
+    }
+    let suma_neto = suma_neto - cab.descuento_global_centavos;
     if cab.total_documento_centavos != suma_neto {
         return Err(ErrorApp::Validacion(format!(
-            "El total del documento ({}) no coincide con la suma de las líneas ({})",
+            "El total del documento ({}) no coincide con la suma de las líneas menos el descuento global ({})",
             centavos_a_bs(cab.total_documento_centavos),
             centavos_a_bs(suma_neto)
         )));
@@ -279,9 +298,9 @@ pub fn guardar_borrador(c: &mut Connection, compra_id: Option<i64>, cab: &Cabece
     for (i, l) in cal.iter().enumerate() {
         tx.execute(
             "INSERT INTO compra_detalle(compra_id, linea, producto_id, presentacion_id, factor, cantidad_presentacion, bonificacion_presentacion,
-                                        cantidad_base, costo_bruto_centavos, descuento_centavos, costo_neto_centavos)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            params![id, (i + 1) as i64, l.producto_id, l.presentacion_id, l.factor, l.cantidad, l.bonif, l.base, l.bruto, l.desc, l.bruto - l.desc],
+                                        cantidad_base, costo_bruto_centavos, descuento_centavos, costo_neto_centavos, temperatura_dc)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            params![id, (i + 1) as i64, l.producto_id, l.presentacion_id, l.factor, l.cantidad, l.bonif, l.base, l.bruto, l.desc, l.bruto - l.desc, l.temperatura],
         )?;
     }
     tx.commit()?;
@@ -344,6 +363,8 @@ fn texto_problema(p: &str) -> &str {
         "LOTES_NO_COINCIDEN_CON_LA_CANTIDAD" => "los lotes no suman la cantidad de la línea",
         "COSTO_DE_LOTES_NO_COINCIDE" => "el costo de los lotes no suma el de la línea",
         "VIDA_UTIL_INSUFICIENTE" => "un lote vence antes de la vida útil mínima",
+        "TEMPERATURA_FALTANTE" => "falta la temperatura de un producto de cadena de frío",
+        "FRIO_FUERA_DE_RANGO_EN_UBICACION_GENERAL" => "un producto de cadena de frío fuera de temperatura se recibió en una ubicación general",
         "COSTO_FUERA_DE_TOLERANCIA" => "el costo varía demasiado frente a la compra anterior",
         otro => otro,
     }
@@ -388,6 +409,8 @@ struct LineaGuardada {
     neto: i64,
     costo_ref: Option<i64>,
     maneja_venc: bool,
+    /// Cadena de frío recibida fuera del rango configurado: debe ir a cuarentena (CF2).
+    frio_fuera_de_rango: bool,
 }
 
 /// Recibe la mercadería y confirma la compra. `excepcion_motivo` autoriza, bajo responsabilidad de quien
@@ -410,12 +433,14 @@ pub fn confirmar(c: &mut Connection, compra_id: i64, recepcion: &[Recepcion], ex
     let lineas: Vec<LineaGuardada> = tx
         .prepare(
             "SELECT d.id, d.linea, d.producto_id, d.cantidad_presentacion, d.bonificacion_presentacion, d.cantidad_base, d.costo_neto_centavos,
-                    d.costo_ref_centavos, p.maneja_vencimiento
-             FROM compra_detalle d JOIN producto p ON p.id = d.producto_id WHERE d.compra_id = ? ORDER BY d.linea",
+                    d.costo_ref_centavos, p.maneja_vencimiento,
+                    p.cadena_frio = 1 AND d.temperatura_dc IS NOT NULL AND (d.temperatura_dc < cf.frio_min_dc OR d.temperatura_dc > cf.frio_max_dc)
+             FROM compra_detalle d JOIN producto p ON p.id = d.producto_id CROSS JOIN config_compra cf
+             WHERE d.compra_id = ? ORDER BY d.linea",
         )?
         .query_map([compra_id], |f| {
             Ok(LineaGuardada { id: f.get(0)?, linea: f.get(1)?, producto_id: f.get(2)?, cant_pres: f.get(3)?, bonif: f.get(4)?, base: f.get(5)?,
-                               neto: f.get(6)?, costo_ref: f.get(7)?, maneja_venc: f.get::<_, i64>(8)? != 0 })
+                               neto: f.get(6)?, costo_ref: f.get(7)?, maneja_venc: f.get::<_, i64>(8)? != 0, frio_fuera_de_rango: f.get::<_, i64>(9)? != 0 })
         })?
         .collect::<Result<Vec<_>, _>>()?;
     if lineas.is_empty() {
@@ -435,9 +460,17 @@ pub fn confirmar(c: &mut Connection, compra_id: i64, recepcion: &[Recepcion], ex
         if recibido != l.base {
             return Err(ErrorApp::Validacion(format!("Línea {}: los lotes suman {recibido} y la línea indica {} (unidad base)", l.linea, l.base)));
         }
-        let ubic: Option<i64> = tx.query_row("SELECT activo FROM ubicacion WHERE id = ?", [r.ubicacion_id], |f| f.get(0)).optional()?;
-        if ubic != Some(1) {
-            return Err(ErrorApp::Validacion(format!("Línea {}: la ubicación no existe o está inactiva", l.linea)));
+        let ubic: Option<(i64, String)> = tx.query_row("SELECT activo, tipo FROM ubicacion WHERE id = ?", [r.ubicacion_id], |f| Ok((f.get(0)?, f.get(1)?))).optional()?;
+        match ubic {
+            Some((1, tipo)) => {
+                if l.frio_fuera_de_rango && tipo == "GENERAL" {
+                    return Err(ErrorApp::Validacion(format!(
+                        "Línea {}: llegó fuera del rango de temperatura; recíbala en una ubicación de cuarentena para decidir qué hacer",
+                        l.linea
+                    )));
+                }
+            }
+            _ => return Err(ErrorApp::Validacion(format!("Línea {}: la ubicación no existe o está inactiva", l.linea))),
         }
         let mut vistos = vec![];
         let mut incumple_vida = false;
@@ -600,6 +633,8 @@ pub struct FilaLinea {
     pub costo_neto_centavos: i64,
     pub costo_ref_centavos: Option<i64>,
     pub maneja_vencimiento: bool,
+    pub cadena_frio: bool,
+    pub temperatura_dc: Option<i64>,
     pub excepcion_motivo: Option<String>,
     pub lotes: Vec<LoteDeLinea>,
 }
@@ -619,7 +654,7 @@ pub fn detalle(c: &Connection, compra_id: i64) -> Resultado<DetalleCompra> {
     let mut st = c.prepare(
         "SELECT d.id, d.linea, d.producto_id, p.nombre_comercial, p.unidad_base, d.presentacion_id, pr.nombre, d.factor,
                 d.cantidad_presentacion, d.bonificacion_presentacion, d.cantidad_base, d.costo_bruto_centavos, d.descuento_centavos,
-                d.costo_neto_centavos, d.costo_ref_centavos, p.maneja_vencimiento, d.excepcion_motivo
+                d.costo_neto_centavos, d.costo_ref_centavos, p.maneja_vencimiento, d.excepcion_motivo, p.cadena_frio, d.temperatura_dc
          FROM compra_detalle d JOIN producto p ON p.id = d.producto_id JOIN presentacion pr ON pr.id = d.presentacion_id
          WHERE d.compra_id = ? ORDER BY d.linea",
     )?;
@@ -649,6 +684,8 @@ pub fn detalle(c: &Connection, compra_id: i64) -> Resultado<DetalleCompra> {
                     costo_ref_centavos: f.get(14)?,
                     maneja_vencimiento: f.get::<_, i64>(15)? != 0,
                     excepcion_motivo: f.get(16)?,
+                    cadena_frio: f.get::<_, i64>(17)? != 0,
+                    temperatura_dc: f.get(18)?,
                     lotes: vec![],
                 },
             ))
@@ -702,11 +739,11 @@ mod pruebas {
 
     fn cab<'a>(prov: i64, numero: &'a str, total: i64) -> Cabecera<'a> {
         Cabecera { proveedor_id: prov, doc_tipo: "NOTA_ENTREGA", doc_numero: numero, doc_autorizacion: None, doc_fecha: "2026-12-01", total_documento_centavos: total,
-                   condicion: "CONTADO", pagar_hasta: None, observacion: None }
+                   descuento_global_centavos: 0, condicion: "CONTADO", pagar_hasta: None, observacion: None }
     }
 
     fn linea(pres: i64, cant: i64, bonif: i64, bruto: i64, desc: i64) -> LineaNueva {
-        LineaNueva { presentacion_id: pres, cantidad: cant, bonificacion: bonif, costo_bruto_centavos: bruto, descuento_centavos: desc }
+        LineaNueva { presentacion_id: pres, cantidad: cant, bonificacion: bonif, costo_bruto_centavos: bruto, descuento_centavos: desc, temperatura_dc: None }
     }
 
     fn recibir<'a>(linea: i64, lotes: Vec<(&'a str, Option<&'a str>, i64)>) -> Recepcion<'a> {
@@ -719,6 +756,45 @@ mod pruebas {
 
     fn estado(c: &Connection, id: i64) -> String {
         c.query_row("SELECT estado FROM compra WHERE id = ?", [id], |f| f.get(0)).unwrap()
+    }
+
+    #[test]
+    fn el_descuento_global_se_prorratea_en_las_lineas() {
+        let mut c = base();
+        let prov = proveedor(&mut c, "P1");
+        let (_, a, _) = producto(&mut c, "A", "LIBRE");
+        let (_, b, _) = producto(&mut c, "B", "LIBRE");
+        // Líneas de 30,00 y 10,00 con 4,00 de descuento global: el documento dice 36,00.
+        let cabecera = Cabecera { descuento_global_centavos: 400, ..cab(prov, "1", 3600) };
+        assert!(guardar_borrador(&mut c, None, &Cabecera { total_documento_centavos: 4000, ..cabecera }, &[linea(a, 30, 0, 3000, 0), linea(b, 10, 0, 1000, 0)], 1, T1).is_err());
+        let id = guardar_borrador(&mut c, None, &cabecera, &[linea(a, 30, 0, 3000, 0), linea(b, 10, 0, 1000, 0)], 1, T1).unwrap();
+        let d = detalle(&c, id).unwrap();
+        assert_eq!(d.lineas.iter().map(|l| l.descuento_centavos).collect::<Vec<_>>(), vec![300, 100]);
+        confirmar(&mut c, id, &[recibir(1, vec![("L1", Some("2027-06-30"), 30)]), recibir(2, vec![("L2", Some("2027-06-30"), 10)])], None, 1, T1).unwrap();
+        let costo: i64 = c.query_row("SELECT sum(costo_total_centavos) FROM movimiento_stock WHERE tipo = 'COMPRA'", [], |f| f.get(0)).unwrap();
+        assert_eq!(costo, 3600);
+        assert!(guardar_borrador(&mut c, None, &Cabecera { descuento_global_centavos: 5000, ..cab(prov, "2", 0) }, &[linea(a, 1, 0, 100, 0)], 1, T1).is_err());
+    }
+
+    #[test]
+    fn la_cadena_de_frio_anota_temperatura_y_fuera_de_rango_va_a_cuarentena() {
+        let mut c = base();
+        let prov = proveedor(&mut c, "P1");
+        let (p, base_p, _) = producto(&mut c, "INS", "LIBRE");
+        c.execute("UPDATE producto SET cadena_frio = 1 WHERE id = ?", [p]).unwrap();
+        assert!(guardar_borrador(&mut c, None, &cab(prov, "1", 1000), &[linea(base_p, 10, 0, 1000, 0)], 1, T1).is_err());
+        // 9,5 °C: fuera del rango 2,0 a 8,0.
+        let caliente = LineaNueva { temperatura_dc: Some(95), ..linea(base_p, 10, 0, 1000, 0) };
+        let id = guardar_borrador(&mut c, None, &cab(prov, "1", 1000), &[caliente], 1, T1).unwrap();
+        let e = confirmar(&mut c, id, &[recibir(1, vec![("F1", Some("2027-06-30"), 10)])], None, 1, T1).unwrap_err();
+        assert!(e.to_string().contains("cuarentena"));
+        let cuarentena = crate::aplicacion::ubicaciones::crear(&mut c, "Cuarentena", "CUARENTENA", false, 1, T1).unwrap();
+        confirmar(&mut c, id, &[Recepcion { ubicacion_id: cuarentena, ..recibir(1, vec![("F1", Some("2027-06-30"), 10)]) }], None, 1, T1).unwrap();
+        // Dentro del rango entra al mostrador.
+        let fria = LineaNueva { temperatura_dc: Some(50), ..linea(base_p, 10, 0, 1000, 0) };
+        let id2 = guardar_borrador(&mut c, None, &cab(prov, "2", 1000), &[fria], 1, T1).unwrap();
+        confirmar(&mut c, id2, &[recibir(1, vec![("F2", Some("2027-06-30"), 10)])], None, 1, T1).unwrap();
+        assert_eq!(saldo(&c, p), 20);
     }
 
     #[test]

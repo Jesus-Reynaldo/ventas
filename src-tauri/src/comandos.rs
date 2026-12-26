@@ -3,7 +3,7 @@
 
 use crate::aplicacion::inicio::{PUNTO_VENTA_PROVISIONAL, UBICACION_MOSTRADOR};
 use crate::aplicacion::seguridad::{self, UsuarioSesion};
-use crate::aplicacion::{caja, catalogo, compras, configuracion, consulta, devoluciones, productos, stock, usuarios, venta};
+use crate::aplicacion::{caja, catalogo, compras, configuracion, consulta, conteos, cuentas_proveedor, devoluciones, laboratorios, productos, promociones, puntos, reportes, stock, ubicaciones, usuarios, venta};
 use crate::error::{ErrorApp, Resultado};
 use crate::{Bd, Rutas, SesionActiva, Sesiones};
 use rusqlite::Connection;
@@ -325,7 +325,72 @@ pub struct PagoDto {
 pub struct VentaDto {
     pub clave_operacion: String,
     pub lineas: Vec<LineaDto>,
+    #[serde(default)]
     pub pagos: Vec<PagoDto>,
+    pub descuento: Option<DescuentoDto>,
+    pub cliente_id: Option<i64>,
+    #[serde(default)]
+    pub canje_puntos: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DescuentoLineaDto {
+    /// Índice de la línea en `lineas`.
+    pub linea: usize,
+    pub monto_centavos: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutorizacionDto {
+    pub login: String,
+    pub clave: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DescuentoDto {
+    #[serde(default)]
+    pub por_linea: Vec<DescuentoLineaDto>,
+    #[serde(default)]
+    pub total_centavos: i64,
+    pub motivo: String,
+    /// Credenciales de quien autoriza un descuento sobre el tope; se verifican en el mismo comando.
+    pub autorizacion: Option<AutorizacionDto>,
+}
+
+/// Arma la venta del dominio. `autorizado_por` ya viene verificado (o es un marcador en la cotización).
+fn nueva_venta(venta: VentaDto, turno_id: i64, usuario_id: i64, autorizado_por: Option<i64>) -> venta::NuevaVenta {
+    venta::NuevaVenta {
+        clave_operacion: venta.clave_operacion,
+        punto_venta_id: PUNTO_VENTA_PROVISIONAL,
+        turno_id,
+        usuario_id,
+        fidelidad: venta.cliente_id.map(|cliente_id| venta::Fidelidad { cliente_id, canje_puntos: venta.canje_puntos }),
+        descuento: venta.descuento.map(|d| venta::DescuentoPedido {
+            por_linea: d.por_linea.iter().map(|l| (l.linea, l.monto_centavos)).collect(),
+            total_centavos: d.total_centavos,
+            motivo: d.motivo,
+            autorizado_por,
+        }),
+        lineas: venta.lineas.into_iter().map(|l| venta::LineaVenta { presentacion_id: l.presentacion_id, cantidad: l.cantidad }).collect(),
+        pagos: venta
+            .pagos
+            .into_iter()
+            .map(|p| venta::PagoVenta { medio_pago_id: p.medio_pago_id, monto_centavos: p.monto_centavos, entregado_centavos: p.entregado_centavos, referencia: p.referencia })
+            .collect(),
+    }
+}
+
+/// Precio con promociones y descuentos, antes de cobrar. Con credenciales de autorización, cotiza como si
+/// el descuento estuviera autorizado; la verificación real ocurre al confirmar.
+#[tauri::command]
+pub fn cotizar_venta(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, venta: VentaDto) -> Resultado<venta::Cotizacion> {
+    con_sesion(&bd, &ses, Requisito::Permiso("venta.vender"), |c, u, ahora| {
+        let marcador = venta.descuento.as_ref().and_then(|d| d.autorizacion.as_ref()).map(|_| -1);
+        venta::cotizar(c, &nueva_venta(venta, 0, u.id, marcador), ahora)
+    })
 }
 
 #[derive(Serialize)]
@@ -363,22 +428,11 @@ pub fn confirmar_venta(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, venta:
     con_sesion(&bd, &ses, Requisito::Permiso("venta.vender"), |c, u, ahora| {
         let turno = consulta::turno_abierto(c, u.id)?
             .ok_or_else(|| ErrorApp::Validacion("Abra un turno de caja antes de vender".into()))?;
-        let r = venta::confirmar_venta(
-            c,
-            &venta::NuevaVenta {
-                clave_operacion: venta.clave_operacion,
-                punto_venta_id: PUNTO_VENTA_PROVISIONAL,
-                turno_id: turno.id,
-                usuario_id: u.id,
-                lineas: venta.lineas.into_iter().map(|l| venta::LineaVenta { presentacion_id: l.presentacion_id, cantidad: l.cantidad }).collect(),
-                pagos: venta
-                    .pagos
-                    .into_iter()
-                    .map(|p| venta::PagoVenta { medio_pago_id: p.medio_pago_id, monto_centavos: p.monto_centavos, entregado_centavos: p.entregado_centavos, referencia: p.referencia })
-                    .collect(),
-            },
-            ahora,
-        )?;
+        let autorizado_por = match venta.descuento.as_ref().and_then(|d| d.autorizacion.as_ref()) {
+            Some(a) => Some(seguridad::autorizar_descuento(c, u.id, &a.login, &a.clave, ahora)?),
+            None => None,
+        };
+        let r = venta::confirmar_venta(c, &nueva_venta(venta, turno.id, u.id, autorizado_por), ahora)?;
         Ok(VentaOk { venta_id: r.venta_id, numero: r.numero, total_centavos: r.total_centavos, vuelto_centavos: r.vuelto_centavos, repetida: r.repetida })
     })
 }
@@ -534,7 +588,7 @@ mod pruebas {
         let medios = medios_de_pago(app.state(), app.state()).unwrap();
         let v = confirmar_venta(app.state(), app.state(), VentaDto { clave_operacion: "v-1".into(),
             lineas: vec![LineaDto { presentacion_id: hallado[0].presentacion_id, cantidad: 2 }],
-            pagos: vec![PagoDto { medio_pago_id: medios[0].id, monto_centavos: 1_700, entregado_centavos: 2_000, referencia: None }] }).unwrap();
+            pagos: vec![PagoDto { medio_pago_id: medios[0].id, monto_centavos: 1_700, entregado_centavos: 2_000, referencia: None }], descuento: None, cliente_id: None, canje_puntos: 0 }).unwrap();
         assert_eq!((v.total_centavos, v.vuelto_centavos), (1_700, 300));
         let t = ticket_venta(app.state(), app.state(), v.venta_id).unwrap();
         assert!(t.contains("Farmacia Sol") && t.contains("Alcohol") && t.contains("Cajero: Dueño"), "{t}");
@@ -634,6 +688,56 @@ pub fn cambiar_estado_lote(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, lo
     })
 }
 
+#[tauri::command]
+pub fn listar_ubicaciones_admin(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>) -> Resultado<Vec<ubicaciones::FilaUbicacionAdmin>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ver"), |c, _, _| ubicaciones::listar(c))
+}
+
+#[tauri::command]
+pub fn crear_ubicacion(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, nombre: String, tipo: String, permite_venta: bool) -> Resultado<i64> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ajustar"), |c, u, ahora| ubicaciones::crear(c, &nombre, &tipo, permite_venta, u.id, ahora))
+}
+
+#[tauri::command]
+pub fn editar_ubicacion(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, ubicacion_id: i64, nombre: String, tipo: String, permite_venta: bool) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ajustar"), |c, u, ahora| ubicaciones::editar(c, ubicacion_id, &nombre, &tipo, permite_venta, u.id, ahora))
+}
+
+#[tauri::command]
+pub fn cambiar_activo_ubicacion(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, ubicacion_id: i64, activo: bool) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ajustar"), |c, u, ahora| ubicaciones::cambiar_activo(c, ubicacion_id, activo, u.id, ahora))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrasladoDto {
+    pub lote_id: i64,
+    pub desde_ubicacion_id: i64,
+    pub hacia_ubicacion_id: i64,
+    pub cantidad: i64,
+    pub motivo: Option<String>,
+    pub clave_operacion: String,
+}
+
+#[tauri::command]
+pub fn trasladar_stock(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, traslado: TrasladoDto) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ajustar"), |c, u, ahora| {
+        ubicaciones::trasladar(
+            c,
+            &ubicaciones::Traslado {
+                lote_id: traslado.lote_id,
+                desde_ubicacion_id: traslado.desde_ubicacion_id,
+                hacia_ubicacion_id: traslado.hacia_ubicacion_id,
+                cantidad: traslado.cantidad,
+                motivo: traslado.motivo.as_deref(),
+                clave_operacion: &traslado.clave_operacion,
+            },
+            u.id,
+            ahora,
+        )
+    })
+}
+
 // ---------------------------------------------------------------- Catálogo: consulta y edición
 
 #[tauri::command]
@@ -647,10 +751,48 @@ pub fn presentaciones_producto(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>
 }
 
 #[tauri::command]
-pub fn editar_producto(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, producto_id: i64, version: i64, nombre: String, stock_minimo: i64, dias_alerta_venc: i64) -> Resultado<()> {
+pub fn editar_producto(
+    bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, producto_id: i64, version: i64, nombre: String, stock_minimo: i64, dias_alerta_venc: i64,
+    laboratorio_id: Option<i64>, linea_id: Option<i64>,
+) -> Resultado<()> {
     con_sesion(&bd, &ses, Requisito::Permiso("catalogo.editar"), |c, u, ahora| {
-        productos::editar(c, producto_id, version, &productos::Cambios { nombre: &nombre, stock_minimo, dias_alerta_venc }, u.id, ahora)
+        productos::editar(c, producto_id, version, &productos::Cambios { nombre: &nombre, stock_minimo, dias_alerta_venc, laboratorio_id, linea_id }, u.id, ahora)
     })
+}
+
+#[tauri::command]
+pub fn listar_laboratorios(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, incluir_inactivos: bool) -> Resultado<Vec<laboratorios::FilaLaboratorio>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("catalogo.ver"), |c, _, _| laboratorios::listar(c, incluir_inactivos))
+}
+
+#[tauri::command]
+pub fn crear_laboratorio(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, nombre: String) -> Resultado<i64> {
+    con_sesion(&bd, &ses, Requisito::Permiso("catalogo.editar"), |c, u, ahora| laboratorios::crear_laboratorio(c, &nombre, u.id, ahora))
+}
+
+#[tauri::command]
+pub fn renombrar_laboratorio(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, laboratorio_id: i64, nombre: String) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("catalogo.editar"), |c, u, ahora| laboratorios::renombrar_laboratorio(c, laboratorio_id, &nombre, u.id, ahora))
+}
+
+#[tauri::command]
+pub fn cambiar_activo_laboratorio(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, laboratorio_id: i64, activo: bool) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("catalogo.editar"), |c, u, ahora| laboratorios::cambiar_activo_laboratorio(c, laboratorio_id, activo, u.id, ahora))
+}
+
+#[tauri::command]
+pub fn crear_linea(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, laboratorio_id: i64, nombre: String) -> Resultado<i64> {
+    con_sesion(&bd, &ses, Requisito::Permiso("catalogo.editar"), |c, u, ahora| laboratorios::crear_linea(c, laboratorio_id, &nombre, u.id, ahora))
+}
+
+#[tauri::command]
+pub fn renombrar_linea(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, linea_id: i64, nombre: String) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("catalogo.editar"), |c, u, ahora| laboratorios::renombrar_linea(c, linea_id, &nombre, u.id, ahora))
+}
+
+#[tauri::command]
+pub fn cambiar_activo_linea(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, linea_id: i64, activo: bool) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("catalogo.editar"), |c, u, ahora| laboratorios::cambiar_activo_linea(c, linea_id, activo, u.id, ahora))
 }
 
 #[tauri::command]
@@ -721,6 +863,8 @@ pub struct CompraDto {
     pub doc_autorizacion: Option<String>,
     pub doc_fecha: String,
     pub total_documento_centavos: i64,
+    #[serde(default)]
+    pub descuento_global_centavos: i64,
     pub condicion: String,
     pub pagar_hasta: Option<String>,
     pub observacion: Option<String>,
@@ -735,6 +879,265 @@ pub struct LineaCompraDto {
     pub bonificacion: i64,
     pub costo_bruto_centavos: i64,
     pub descuento_centavos: i64,
+    pub temperatura_dc: Option<i64>,
+}
+
+// ---------------------------------------------------------------- Conteo físico
+
+#[tauri::command]
+pub fn listar_conteos(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>) -> Resultado<Vec<conteos::FilaConteo>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ver"), |c, _, _| conteos::listar(c))
+}
+
+#[tauri::command]
+pub fn detalle_conteo(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, conteo_id: i64) -> Resultado<conteos::DetalleConteo> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ver"), |c, _, _| conteos::detalle(c, conteo_id))
+}
+
+#[tauri::command]
+pub fn abrir_conteo(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, ubicacion_id: i64) -> Resultado<i64> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ajustar"), |c, u, ahora| conteos::abrir(c, ubicacion_id, u.id, ahora))
+}
+
+#[tauri::command]
+pub fn anotar_conteo(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, conteo_id: i64, lote_id: i64, contado: Option<i64>) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ajustar"), |c, _, _| conteos::anotar(c, conteo_id, lote_id, contado))
+}
+
+#[tauri::command]
+pub fn cerrar_conteo(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, conteo_id: i64, motivo: String) -> Resultado<conteos::CierreConteo> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ajustar"), |c, u, ahora| conteos::cerrar(c, conteo_id, &motivo, u.id, ahora))
+}
+
+#[tauri::command]
+pub fn cancelar_conteo(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, conteo_id: i64) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("stock.ajustar"), |c, u, ahora| conteos::cancelar(c, conteo_id, u.id, ahora))
+}
+
+// ---------------------------------------------------------------- Clientes y puntos
+
+#[tauri::command]
+pub fn buscar_clientes(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, texto: String) -> Resultado<Vec<puntos::FilaCliente>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("venta.vender"), |c, _, ahora| puntos::buscar_clientes(c, &texto, ahora))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClienteDto {
+    pub tipo_documento: String,
+    pub numero_documento: String,
+    #[serde(default)]
+    pub complemento: String,
+    pub nombre: String,
+    pub telefono: Option<String>,
+    pub email: Option<String>,
+    pub acepta_programa: bool,
+}
+
+impl ClienteDto {
+    fn datos(&self) -> puntos::DatosCliente<'_> {
+        puntos::DatosCliente {
+            tipo_documento: &self.tipo_documento, numero_documento: &self.numero_documento, complemento: &self.complemento, nombre: &self.nombre,
+            telefono: self.telefono.as_deref(), email: self.email.as_deref(), acepta_programa: self.acepta_programa,
+        }
+    }
+}
+
+#[tauri::command]
+pub fn crear_cliente(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, cliente: ClienteDto) -> Resultado<i64> {
+    con_sesion(&bd, &ses, Requisito::Permiso("venta.vender"), |c, u, ahora| puntos::crear_cliente(c, &cliente.datos(), u.id, ahora))
+}
+
+#[tauri::command]
+pub fn editar_cliente(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, cliente_id: i64, cliente: ClienteDto) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("venta.vender"), |c, u, ahora| puntos::editar_cliente(c, cliente_id, &cliente.datos(), u.id, ahora))
+}
+
+#[tauri::command]
+pub fn movimientos_puntos(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, cliente_id: i64) -> Resultado<Vec<puntos::FilaMovimientoPuntos>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("venta.vender"), |c, _, _| puntos::movimientos(c, cliente_id))
+}
+
+#[tauri::command]
+pub fn ajustar_puntos(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, cliente_id: i64, puntos: i64, motivo: String, clave_operacion: String) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("fidelidad.ajustar"), |c, u, ahora| self::puntos::ajustar(c, cliente_id, puntos, &motivo, &clave_operacion, u.id, ahora))
+}
+
+// ---------------------------------------------------------------- Promociones y topes de descuento
+
+#[tauri::command]
+pub fn listar_promociones(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, incluir_inactivas: bool) -> Resultado<Vec<promociones::FilaPromocion>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("catalogo.ver"), |c, _, _| promociones::listar(c, incluir_inactivas))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromocionDto {
+    pub nombre: String,
+    pub tipo: String,
+    pub porcentaje_pb: Option<i64>,
+    pub monto_centavos: Option<i64>,
+    pub cantidad_minima: i64,
+    pub solo_clientes: bool,
+    pub vigente_desde: String,
+    pub vigente_hasta: Option<String>,
+    pub alcances: Vec<promociones::Alcance>,
+}
+
+#[tauri::command]
+pub fn crear_promocion(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, promocion: PromocionDto) -> Resultado<i64> {
+    con_sesion(&bd, &ses, Requisito::Permiso("catalogo.precios"), |c, u, ahora| {
+        promociones::crear(
+            c,
+            &promociones::NuevaPromocion {
+                nombre: &promocion.nombre,
+                tipo: &promocion.tipo,
+                porcentaje_pb: promocion.porcentaje_pb,
+                monto_centavos: promocion.monto_centavos,
+                cantidad_minima: promocion.cantidad_minima,
+                solo_clientes: promocion.solo_clientes,
+                vigente_desde: &promocion.vigente_desde,
+                vigente_hasta: promocion.vigente_hasta.as_deref().filter(|s| !s.is_empty()),
+                alcances: &promocion.alcances,
+            },
+            u.id,
+            ahora,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn cambiar_activo_promocion(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, promocion_id: i64, activo: bool) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("catalogo.precios"), |c, u, ahora| promociones::cambiar_activo(c, promocion_id, activo, u.id, ahora))
+}
+
+#[tauri::command]
+pub fn listar_topes_descuento(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>) -> Resultado<Vec<promociones::FilaTope>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("roles.gestionar"), |c, _, _| promociones::topes(c))
+}
+
+#[tauri::command]
+pub fn guardar_tope_descuento(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, rol: String, max_manual_pb: i64, puede_autorizar: bool) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("roles.gestionar"), |c, u, ahora| promociones::guardar_tope(c, &rol, max_manual_pb, puede_autorizar, u.id, ahora))
+}
+
+// ---------------------------------------------------------------- Reportes
+
+#[tauri::command]
+pub fn reporte_ventas_dia(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, desde: String, hasta: String) -> Resultado<Vec<reportes::VentasDia>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("reportes.ver"), |c, _, _| reportes::ventas_por_dia(c, &desde, &hasta))
+}
+
+#[tauri::command]
+pub fn reporte_ventas_turno(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, desde: String, hasta: String) -> Resultado<Vec<reportes::VentasTurno>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("reportes.ver"), |c, _, _| reportes::ventas_por_turno(c, &desde, &hasta))
+}
+
+#[tauri::command]
+pub fn reporte_utilidad(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, desde: String, hasta: String) -> Resultado<Vec<reportes::UtilidadProducto>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("reportes.costos"), |c, _, _| reportes::utilidad(c, &desde, &hasta))
+}
+
+#[tauri::command]
+pub fn reporte_kardex(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, producto_id: i64, desde: String, hasta: String) -> Resultado<reportes::Kardex> {
+    con_sesion(&bd, &ses, Requisito::Permiso("reportes.costos"), |c, _, _| reportes::kardex(c, producto_id, &desde, &hasta))
+}
+
+#[tauri::command]
+pub fn reporte_libro_compras(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, desde: String, hasta: String) -> Resultado<Vec<reportes::FilaLibroCompras>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("reportes.costos"), |c, _, _| reportes::libro_compras(c, &desde, &hasta))
+}
+
+// ---------------------------------------------------------------- Pagos y devoluciones al proveedor
+
+#[tauri::command]
+pub fn listar_por_pagar(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, solo_pendientes: bool) -> Resultado<Vec<cuentas_proveedor::FilaPorPagar>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("compras.pagos"), |c, _, ahora| cuentas_proveedor::por_pagar(c, ahora, solo_pendientes))
+}
+
+#[tauri::command]
+pub fn pagos_compra(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, compra_id: i64) -> Resultado<Vec<cuentas_proveedor::FilaPago>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("compras.pagos"), |c, _, _| cuentas_proveedor::pagos(c, compra_id))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PagoProveedorDto {
+    pub compra_id: i64,
+    pub monto_centavos: i64,
+    pub medio_pago_id: i64,
+    pub referencia: Option<String>,
+    pub observacion: Option<String>,
+}
+
+#[tauri::command]
+pub fn registrar_pago_proveedor(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, pago: PagoProveedorDto) -> Resultado<i64> {
+    con_sesion(&bd, &ses, Requisito::Permiso("compras.pagos"), |c, u, ahora| {
+        cuentas_proveedor::registrar_pago(
+            c,
+            &cuentas_proveedor::NuevoPago {
+                compra_id: pago.compra_id,
+                monto_centavos: pago.monto_centavos,
+                medio_pago_id: pago.medio_pago_id,
+                referencia: pago.referencia.as_deref(),
+                observacion: pago.observacion.as_deref(),
+            },
+            u.id,
+            ahora,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn lotes_devolvibles_proveedor(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, proveedor_id: i64, compra_id: Option<i64>) -> Resultado<Vec<cuentas_proveedor::LoteDevolvible>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("compras.pagos"), |c, _, _| cuentas_proveedor::lotes_devolvibles(c, proveedor_id, compra_id))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoteADevolverDto {
+    pub lote_id: i64,
+    pub ubicacion_id: i64,
+    pub cantidad: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DevolucionProveedorDto {
+    pub proveedor_id: i64,
+    pub compra_id: Option<i64>,
+    pub motivo: String,
+    pub documento: String,
+    pub credito_centavos: i64,
+    pub observacion: Option<String>,
+    pub lotes: Vec<LoteADevolverDto>,
+    pub clave_operacion: String,
+}
+
+#[tauri::command]
+pub fn registrar_devolucion_proveedor(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, devolucion: DevolucionProveedorDto) -> Resultado<i64> {
+    con_sesion(&bd, &ses, Requisito::Permiso("compras.pagos"), |c, u, ahora| {
+        cuentas_proveedor::registrar_devolucion(
+            c,
+            &cuentas_proveedor::NuevaDevolucionProveedor {
+                proveedor_id: devolucion.proveedor_id,
+                compra_id: devolucion.compra_id,
+                motivo: &devolucion.motivo,
+                documento: &devolucion.documento,
+                credito_centavos: devolucion.credito_centavos,
+                observacion: devolucion.observacion.as_deref(),
+                lotes: devolucion.lotes.iter().map(|l| cuentas_proveedor::LoteADevolver { lote_id: l.lote_id, ubicacion_id: l.ubicacion_id, cantidad: l.cantidad }).collect(),
+                clave_operacion: &devolucion.clave_operacion,
+            },
+            u.id,
+            ahora,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn listar_devoluciones_proveedor(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, proveedor_id: Option<i64>) -> Resultado<Vec<cuentas_proveedor::FilaDevolucionProveedor>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("compras.pagos"), |c, _, _| cuentas_proveedor::listar_devoluciones(c, proveedor_id))
 }
 
 #[tauri::command]
@@ -760,6 +1163,7 @@ pub fn guardar_compra_borrador(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>
                 bonificacion: l.bonificacion,
                 costo_bruto_centavos: l.costo_bruto_centavos,
                 descuento_centavos: l.descuento_centavos,
+                temperatura_dc: l.temperatura_dc,
             })
             .collect();
         compras::guardar_borrador(
@@ -772,6 +1176,7 @@ pub fn guardar_compra_borrador(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>
                 doc_autorizacion: compra.doc_autorizacion.as_deref(),
                 doc_fecha: &compra.doc_fecha,
                 total_documento_centavos: compra.total_documento_centavos,
+                descuento_global_centavos: compra.descuento_global_centavos,
                 condicion: &compra.condicion,
                 pagar_hasta: compra.pagar_hasta.as_deref(),
                 observacion: compra.observacion.as_deref(),

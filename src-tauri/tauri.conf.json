@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "ventas",
-  "version": "0.1.0",
+  "productName": "Ventas",
+  "version": "0.2.0",
   "identifier": "com.jcampos.ventas",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "ventas",
+        "title": "Ventas",
         "width": 1280,
         "height": 720,
         "minWidth": 1024,
@@ -27,13 +27,28 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": [
+      "nsis"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "publisher": "Jesus Reynaldo Campos Quiroga",
+    "copyright": "© 2026 Jesus Reynaldo Campos Quiroga",
+    "category": "Business",
+    "shortDescription": "Punto de venta para farmacias",
+    "longDescription": "Ventas, caja, inventario por lotes con FEFO, compras, promociones, puntos de fidelidad y reportes para una farmacia de una sucursal.",
+    "windows": {
+      "nsis": {
+        "languages": [
+          "Spanish"
+        ],
+        "installMode": "currentUser"
+      }
+    }
   }
 }
