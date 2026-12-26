@@ -1,6 +1,6 @@
 # Plan de implementación
 
-Estado: supuestos de las decisiones previas confirmados por el usuario el 2026-12-01 ("están bien tus supuestos"); la implementación aún no empezó. Parte del diseño de datos de `docs/modelo/` (módulos 001 a 006, 512 comprobaciones de esquema). La aplicación sigue siendo la plantilla de Tauri: no hay código de dominio.
+Estado (2026-12-25): fases 0 a 4 implementadas en su primer corte (ver "Hecho"). La facturación SIAT y lo que depende del regente quedan fuera del alcance (ver "Alcance").
 
 ## Decisiones previas
 
@@ -34,62 +34,36 @@ React (src/)  ──invoke──▶  comandos Tauri (src-tauri/src/comandos/)
 - Cada comando devuelve un error tipado (código estable y mensaje en español); el frontend no interpreta texto de SQLite.
 - Dependencias a añadir: `rusqlite` (con `bundled`), `thiserror`, `serde_json`, `time` o `chrono`, y una librería de migraciones simple. El frontend arranca con React Router y un cliente de datos ligero; no hay tests ni linter configurados, así que se añaden `vitest` y `cargo test`.
 
-## Fases
+## Alcance (2026-12-25)
 
-Cada fase termina con algo que se puede usar y probar. Las pruebas de Rust se hacen contra una base en memoria con las migraciones reales.
+Decisión del usuario: **la facturación SIAT y todo lo que depende del regente quedan fuera del alcance** hasta nuevo aviso. Sale la Fase 5 entera y, de la Fase 4, las recetas, el retirante, los libros de controlados y los plazos de devolución. Los productos con libro de control siguen respondiendo `NO_SOPORTADO` en venta, compra, stock y devoluciones; los de cadena de frío se compran registrando la temperatura (el rango 2,0 a 8,0 °C ya es configurable en `config_compra`). Los diseños 004 y 005 se conservan en `docs/modelo/` y sus tablas siguen en las migraciones.
 
-### Fase 0: base técnica
-- Estructura de carpetas, manejo de errores, conexión con `foreign_keys` y `recursive_triggers` activados, migraciones automáticas al arrancar.
-- Pruebas que carguen las migraciones y reproduzcan los casos más importantes de `docs/modelo/pruebas/`.
-- Respaldo diario y ubicación del archivo de datos.
-- Resultado: la app abre, crea la base y se puede respaldar.
-- Estado (2026-12-02): hecho en `src-tauri/src/` (errores, conexión, migraciones 001 a 006, respaldo diario, 18 pruebas). Pendiente: reproducir más casos de `pruebas/` en Rust a medida que se construya cada módulo, y elegir otra unidad para los respaldos (Fase 1).
+## Hecho
 
-### Fase 1: usuarios, permisos y configuración
-- Diseño hecho (2026-12-02): `docs/modelo/007_usuarios_permisos.md` y `.sql`, 90 comprobaciones. Falta confirmar con el dueño y el regente los permisos por rol, los topes de descuento y los parámetros de seguridad (ver su sección "Por confirmar"). Después: copiarlo como migración 007 y programar el inicio de sesión, el chequeo de permisos por comando, la auditoría y el asistente de primer arranque.
-- Inicio de sesión local, roles, permisos por acción, auditoría general.
-- Configuración de la farmacia y de la sucursal.
+Cada parte tiene pruebas de Rust contra las migraciones reales y su pantalla.
 
-### Fase 2: catálogo y stock
-- Laboratorios, líneas, productos, presentaciones, códigos de barras y precios.
-- Lotes, ubicaciones y movimientos; ajustes, bajas y traslados.
-- Pantallas de catálogo y de existencias con alertas de vencimiento y stock mínimo.
-- Conteo físico y actas de baja (diseño pendiente).
-- Estado (2026-12-02), edición del catálogo: lista y edición de productos (nombre, stock mínimo, días de alerta, con control de cambios simultáneos), activar y desactivar (no con saldo), presentaciones nuevas, códigos de barras y cambio de precio (`aplicacion/productos.rs`, pestaña Productos, 6 pruebas). Probada en la app real (edición, presentaciones, códigos repetidos, precio, desactivar con saldo, vista de solo lectura de la cajera). Faltan laboratorios y líneas.
-- Estado (2026-12-02): hecha la parte de existencias: resumen con alertas, lotes, ajustes, bajas, saldo inicial y cambio de estado de lote (`aplicacion/stock.rs`, pestaña Existencias, 10 pruebas). Decisión: la alerta de stock mínimo solo se activa si el producto tiene un mínimo mayor que cero; la regla S de `001` ("menor o igual") marcaría como bajo mínimo todo producto sin mínimo configurado y sin existencias. Pendiente: editar productos y su mínimo, laboratorios y líneas, presentaciones y códigos de barras desde pantalla, traslados entre ubicaciones (hoy hay solo Mostrador), conteo físico, y controlados (esperan los libros de la Fase 4).
+- **Base técnica (Fase 0):** errores tipados, conexión con `foreign_keys` y `recursive_triggers`, migraciones 001 a 007, respaldo diario verificado.
+- **Usuarios, permisos y configuración (Fase 1):** asistente de primer arranque, inicio de sesión, cierre por inactividad, cambio de clave obligado, permisos por comando (`con_sesion`), auditoría, administración de usuarios, configuración de la farmacia y carpeta de respaldo, lista de problemas de instalación (`v_preparacion`), apariencia por PC.
+- **Catálogo y stock (Fase 2):** productos (alta con primer lote, edición con `version`, activar y desactivar), presentaciones, códigos de barras y precios; existencias con alertas, lotes, ajustes, bajas, saldo inicial y estado de lote.
+- **Compras (Fase 3):** proveedores, borrador, recepción por lotes con costo repartido exacto, confirmación contra `v_compra_descuadre`, excepciones con motivo.
+- **Venta y caja (Fase 4):** venta libre `SIN_FACTURA` con FEFO, pago mixto e idempotencia; turno, movimientos de caja y cierre con arqueo; ticket de 80 mm; devoluciones parciales, anulación y revisión de lo devuelto (reingreso o baja).
 
-### Fase 3: compras
-- Estado (2026-12-02): hecho el primer corte para productos no controlados: proveedores, borrador, recepción por lotes con costo repartido exacto, confirmación contra `v_compra_descuadre`, último costo por proveedor y excepciones con motivo (vida útil corta, salto de costo). `aplicacion/compras.rs`, pestaña Compras, 9 pruebas; la pantalla aún no se probó en la app real. Pendiente: pagos y devoluciones al proveedor, autorización de ingreso y asiento de libro para controlados, temperatura de cadena de frío, y el prorrateo de un descuento global (CP13).
-- Borrador, recepción por lotes y confirmación (006), con autorización de controlados y cadena de frío.
-- Pagos y devoluciones al proveedor.
+## Por hacer, en este orden
 
-### Fase 4: venta y caja (el núcleo)
-- Estado (2026-12-02, rama `fase-4-devoluciones-anulaciones`): hechas las devoluciones parciales y la anulación completa (`aplicacion/devoluciones.rs`, pestaña Devoluciones, 8 pruebas): vuelven lote por lote a la ubicación `Devoluciones` (sin venta), reembolso exacto por medio de pago que baja el efectivo esperado del turno. Probada en la app real (devolución parcial, anulación, efectivo esperado y ubicación Devoluciones). Revisión de lo devuelto hecha (rama `fase-4-revision-devoluciones`): lista de pendientes, reingreso al Mostrador como traslado (solo lote disponible, vigente, sin cadena de frío ni libro) y baja por daño. Pendiente: autorización de un supervisor para el cajero (`seguridad::autorizar`), plazos de devolución (los define el regente), ventas con puntos o descuento adicional, y revisar lo que espera en Devoluciones (reingreso o baja). Siguen promociones, puntos y controlados.
-- Punto de venta: búsqueda por nombre y código, fracciones, FEFO por lote, promociones, puntos y pago mixto.
-- Apertura y cierre de turno, retiros, devoluciones y anulaciones.
-- Recetas, retirante y asientos de libros para controlados.
+1. **Laboratorios y líneas:** alta, edición y desactivación; asignarlos al producto (la línea pertenece a un laboratorio, regla de `001`).
+2. **Ubicaciones y traslados:** crear ubicaciones (vendibles o no) y trasladar un lote entre ellas con un movimiento `TRASLADO` en cada lado.
+3. **Pagos y devoluciones al proveedor:** saldo por compra (`v_compra_saldo`), pagos en cada medio sin pasar el saldo, devolución por lote al proveedor (`v_devprov_descuadre`), prorrateo de un descuento global en las líneas (CP13) y temperatura de cadena de frío al recibir (CF1).
+4. **Reportes:** ventas por día y por turno, utilidad por venta con el costo de cada tramo (`v_costo_venta_tramo`), kardex valorizado por producto y libro de compras.
+5. **Descuentos, promociones y puntos (`002`):** descuento manual con tope por rol y autorización de un supervisor (`seguridad::autorizar`), promociones automáticas, clientes y puntos (acumulación y canje). Después, devolver ventas con descuento o puntos.
+6. **Conteo físico:** diseño en `docs/modelo/008_*` (conteo por ubicación, diferencias como ajustes con acta), migración 008 y pantalla.
+7. **Instalador:** `npm run tauri build` con ícono, nombre y versión propios; manual corto de operación y respaldo.
 
-### Fase 5: facturación SIAT
-- Primero en piloto: CUIS, CUFD, emisión en línea, anulación, eventos significativos y contingencia.
-- Cola de envíos con reintentos. Las fórmulas y reglas marcadas como "sin verificar" en `005_facturacion_siat.md` se validan aquí, con el servicio real.
-
-### Fase 6: reportes y cierre
-- Kardex valorizado, utilidad, libro de compras, libros y informes de controlados, ventas por turno.
-- Instalador, actualización y manual de operación.
-
-## Orden recomendado y primer paso
-
-Fase 0, luego la rebanada más corta que cruza todas las capas: **catálogo mínimo + lote + venta simple con FEFO** (partes de las fases 2 y 4). Con eso se ve una venta real de punta a punta y se comprueba que el diseño aguanta antes de construir el resto. Después se amplía fase por fase.
-
-### Rebanada vertical (2026-12-02)
-Hecha en el backend, con 33 pruebas: catálogo mínimo, lote, entrada de stock, apertura de turno y `confirmar_venta` con FEFO por lote, pago mixto, idempotencia y verificación con `v_venta_descuadre`. Solo vende productos de venta libre en modo `SIN_FACTURA`. Después se añadieron los comandos de Tauri, una pantalla mínima de venta y de alta de productos, y datos iniciales provisionales (usuario, mostrador, caja, modo `SIN_FACTURA`). Se comprobó que la app arranca, migra, siembra y respalda; la pantalla se probó solo con un backend simulado (Playwright), no con la base real.
-
-Cierre de día (2026-12-02): resumen del turno por medio de pago, retiros y gastos, cierre con arqueo (el esperado lo calcula la base y una diferencia exige observación) y ticket de 80 mm como texto plano para imprimir desde la ventana. Pendiente: probar con la impresora térmica real, ESC/POS si el controlador del sistema no sirve, nombre de la farmacia desde la configuración, y cierre de turno con permisos.
+Pendientes que no bloquean: probar el ticket con la impresora térmica real (ESC/POS solo si el controlador de Windows no sirve) y probar la pantalla de Compras en la app real.
 
 ## Qué falta definir
 
-- **Diseño:** inventario físico y bajas, orden de compra, formatos de reportes.
-- **Validación externa:** plazos de recetas con el regente o el SEDES, reglas de controlados, formatos de informes, y las fórmulas del SIAT en el piloto.
+- **Diseño:** conteo físico y actas de baja (paso 6), orden de compra.
+- **Fuera del alcance por ahora:** plazos de recetas, reglas de controlados y fórmulas del SIAT (necesitan al regente, el SEDES y el piloto del SIAT).
 - **Operación:** impresoras, lector de códigos de barras, equipo de caja, quién instala y respalda.
 
 ## Riesgos
