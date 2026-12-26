@@ -8,6 +8,7 @@ pub mod compras;
 pub mod consulta;
 pub mod devoluciones;
 pub mod inicio;
+pub mod laboratorios;
 pub mod productos;
 pub mod seguridad;
 pub mod stock;

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Dialogo, Maestro } from "./ui";
-import { api, aCentavos, bs, mensajeDeError, type FilaPresentacion, type FilaProducto, type UsuarioSesion } from "./api";
+import { api, aCentavos, bs, mensajeDeError, type FilaLaboratorio, type FilaPresentacion, type FilaProducto, type UsuarioSesion } from "./api";
 
 type Mensaje = { tipo: "error" | "exito"; texto: string } | null;
 
@@ -63,6 +63,9 @@ function Detalle({ p, yo, alCambiar }: { p: FilaProducto; yo: UsuarioSesion; alC
   const [nombre, setNombre] = useState(p.nombre);
   const [minimo, setMinimo] = useState(String(p.stockMinimo));
   const [dias, setDias] = useState(String(p.diasAlertaVenc));
+  const [labId, setLabId] = useState<number | null>(p.laboratorioId);
+  const [lineaId, setLineaId] = useState<number | null>(p.lineaId);
+  const [labs, setLabs] = useState<FilaLaboratorio[]>([]);
   const [presentaciones, setPresentaciones] = useState<FilaPresentacion[]>([]);
   const [msg, setMsg] = useState<Mensaje>(null);
   const [dialogo, setDialogo] = useState<{ tipo: "precio" | "codigo"; pr: FilaPresentacion } | { tipo: "presentacion" } | null>(null);
@@ -73,6 +76,11 @@ function Detalle({ p, yo, alCambiar }: { p: FilaProducto; yo: UsuarioSesion; alC
     api.presentacionesProducto(p.productoId).then(setPresentaciones).catch((e) => setMsg({ tipo: "error", texto: mensajeDeError(e) }));
   }, [p.productoId]);
   useEffect(cargarPresentaciones, [cargarPresentaciones]);
+  useEffect(() => { api.listarLaboratorios(true).then(setLabs).catch(() => setLabs([])); }, []);
+
+  // Lo inactivo se ofrece solo si el producto ya lo tiene: se conserva, pero no se asigna de nuevo.
+  const labsOfrecidos = labs.filter((l) => l.activo || l.laboratorioId === p.laboratorioId);
+  const lineasOfrecidas = (labs.find((l) => l.laboratorioId === labId)?.lineas ?? []).filter((li) => li.activo || li.lineaId === p.lineaId);
 
   async function hacer(op: () => Promise<unknown>, exito: string, refrescarLista = false): Promise<boolean> {
     setMsg(null);
@@ -87,17 +95,29 @@ function Detalle({ p, yo, alCambiar }: { p: FilaProducto; yo: UsuarioSesion; alC
 
   const nMin = Number(minimo), nDias = Number(dias);
   const datosValidos = nombre.trim() !== "" && Number.isInteger(nMin) && nMin >= 0 && Number.isInteger(nDias) && nDias >= 0;
-  const sinCambios = nombre.trim() === p.nombre && nMin === p.stockMinimo && nDias === p.diasAlertaVenc;
+  const sinCambios = nombre.trim() === p.nombre && nMin === p.stockMinimo && nDias === p.diasAlertaVenc && labId === p.laboratorioId && lineaId === p.lineaId;
 
   return (
     <>
-      <form className="panel" onSubmit={(e: FormEvent) => { e.preventDefault(); void hacer(() => api.editarProducto(p.productoId, p.version, nombre.trim(), nMin, nDias), "Producto guardado", true); }}>
+      <form className="panel" onSubmit={(e: FormEvent) => { e.preventDefault(); void hacer(() => api.editarProducto(p.productoId, p.version, nombre.trim(), nMin, nDias, labId, lineaId), "Producto guardado", true); }}>
         <h2>{p.nombre}{!p.activo && <span className="badge danger">inactivo</span>}</h2>
-        <p className="vacio">{p.codigoInterno} · unidad base: {p.unidadBase} · categoría: {p.categoria}</p>
+        <p className="vacio">{p.codigoInterno} · unidad base: {p.unidadBase} · categoría: {p.categoria}{p.laboratorio && ` · ${p.laboratorio}${p.linea ? ` / ${p.linea}` : ""}`}</p>
         <div className="dos-campos">
         <label className="fila-completa">Nombre<input value={nombre} onChange={(e) => setNombre(e.target.value)} disabled={!puedeEditar} /></label>
         <label>Stock mínimo ({p.unidadBase}; 0 = sin alerta)<input value={minimo} inputMode="numeric" onChange={(e) => setMinimo(e.target.value)} disabled={!puedeEditar} /></label>
         <label>Avisar vencimiento con (días)<input value={dias} inputMode="numeric" onChange={(e) => setDias(e.target.value)} disabled={!puedeEditar} /></label>
+        <label>Laboratorio
+          <select value={labId ?? ""} disabled={!puedeEditar} onChange={(e) => { setLabId(e.target.value ? Number(e.target.value) : null); setLineaId(null); }}>
+            <option value="">Sin laboratorio</option>
+            {labsOfrecidos.map((l) => <option key={l.laboratorioId} value={l.laboratorioId}>{l.nombre}{l.activo ? "" : " (inactivo)"}</option>)}
+          </select>
+        </label>
+        <label>Línea (opcional)
+          <select value={lineaId ?? ""} disabled={!puedeEditar || labId === null} onChange={(e) => setLineaId(e.target.value ? Number(e.target.value) : null)}>
+            <option value="">Sin línea</option>
+            {lineasOfrecidas.map((li) => <option key={li.lineaId} value={li.lineaId}>{li.nombre}{li.activo ? "" : " (inactiva)"}</option>)}
+          </select>
+        </label>
         </div>
         {msg && !dialogo && <p className={msg.tipo} role={msg.tipo === "error" ? "alert" : "status"}>{msg.texto}</p>}
         {puedeEditar && <div className="acciones"><button className="btn-primary" disabled={!datosValidos || sinCambios}>Guardar cambios</button></div>}

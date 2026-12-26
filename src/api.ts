@@ -208,6 +208,25 @@ export interface FilaProducto {
   activo: boolean;
   version: number;
   precioBaseCentavos: number | null;
+  laboratorioId: number | null;
+  laboratorio: string | null;
+  lineaId: number | null;
+  linea: string | null;
+}
+
+export interface FilaLinea {
+  lineaId: number;
+  nombre: string;
+  activo: boolean;
+  productos: number;
+}
+
+export interface FilaLaboratorio {
+  laboratorioId: number;
+  nombre: string;
+  activo: boolean;
+  productos: number;
+  lineas: FilaLinea[];
 }
 
 export interface FilaPresentacion {
@@ -377,8 +396,15 @@ export const api = {
     llamar<void>("confirmar_compra", { compraId, recepcion, excepcionMotivo: excepcionMotivo ?? null }),
   listarProductos: (texto: string, incluirInactivos: boolean) => llamar<FilaProducto[]>("listar_productos", { texto, incluirInactivos }),
   presentacionesProducto: (productoId: number) => llamar<FilaPresentacion[]>("presentaciones_producto", { productoId }),
-  editarProducto: (productoId: number, version: number, nombre: string, stockMinimo: number, diasAlertaVenc: number) =>
-    llamar<void>("editar_producto", { productoId, version, nombre, stockMinimo, diasAlertaVenc }),
+  editarProducto: (productoId: number, version: number, nombre: string, stockMinimo: number, diasAlertaVenc: number, laboratorioId: number | null, lineaId: number | null) =>
+    llamar<void>("editar_producto", { productoId, version, nombre, stockMinimo, diasAlertaVenc, laboratorioId, lineaId }),
+  listarLaboratorios: (incluirInactivos: boolean) => llamar<FilaLaboratorio[]>("listar_laboratorios", { incluirInactivos }),
+  crearLaboratorio: (nombre: string) => llamar<number>("crear_laboratorio", { nombre }),
+  renombrarLaboratorio: (laboratorioId: number, nombre: string) => llamar<void>("renombrar_laboratorio", { laboratorioId, nombre }),
+  cambiarActivoLaboratorio: (laboratorioId: number, activo: boolean) => llamar<void>("cambiar_activo_laboratorio", { laboratorioId, activo }),
+  crearLinea: (laboratorioId: number, nombre: string) => llamar<number>("crear_linea", { laboratorioId, nombre }),
+  renombrarLinea: (lineaId: number, nombre: string) => llamar<void>("renombrar_linea", { lineaId, nombre }),
+  cambiarActivoLinea: (lineaId: number, activo: boolean) => llamar<void>("cambiar_activo_linea", { lineaId, activo }),
   cambiarActivoProducto: (productoId: number, activo: boolean) => llamar<void>("cambiar_activo_producto", { productoId, activo }),
   nuevaPresentacion: (productoId: number, nombre: string, factor: number, precioCentavos: number) =>
     llamar<number>("nueva_presentacion", { productoId, nombre, factor, precioCentavos }),

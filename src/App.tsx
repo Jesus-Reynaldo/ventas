@@ -6,13 +6,14 @@ import Compras from "./Compras";
 import Devoluciones from "./Devoluciones";
 import Configuracion from "./Configuracion";
 import Existencias from "./Existencias";
+import Laboratorios from "./Laboratorios";
 import Productos from "./Productos";
 import Usuarios from "./Usuarios";
 import Venta from "./Venta";
 import { api, mensajeDeError, SESION_PERDIDA, type EstadoInicio, type UsuarioSesion } from "./api";
 import "./App.css";
 
-type Vista = "venta" | "caja" | "productos" | "existencias" | "compras" | "devoluciones" | "usuarios" | "configuracion";
+type Vista = "venta" | "caja" | "productos" | "laboratorios" | "existencias" | "compras" | "devoluciones" | "usuarios" | "configuracion";
 
 const GRUPOS: { titulo: string; pestanas: { vista: Vista; texto: string; permiso: string }[] }[] = [
   { titulo: "Mostrador", pestanas: [
@@ -22,6 +23,7 @@ const GRUPOS: { titulo: string; pestanas: { vista: Vista; texto: string; permiso
   ] },
   { titulo: "Inventario", pestanas: [
     { vista: "productos", texto: "Productos", permiso: "catalogo.ver" },
+    { vista: "laboratorios", texto: "Laboratorios", permiso: "catalogo.ver" },
     { vista: "existencias", texto: "Existencias", permiso: "stock.ver" },
     { vista: "compras", texto: "Compras", permiso: "compras.registrar" },
   ] },
@@ -95,6 +97,7 @@ export default function App() {
         : actual.vista === "venta" ? <Venta />
         : actual.vista === "caja" ? <Caja alIrAVenta={permisos.has("venta.vender") ? () => setVista("venta") : undefined} />
         : actual.vista === "productos" ? <Productos yo={usuario} />
+        : actual.vista === "laboratorios" ? <Laboratorios yo={usuario} />
         : actual.vista === "existencias" ? <Existencias yo={usuario} />
         : actual.vista === "compras" ? <Compras yo={usuario} />
         : actual.vista === "devoluciones" ? <Devoluciones yo={usuario} />

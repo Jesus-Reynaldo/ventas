@@ -3,7 +3,7 @@
 
 use crate::aplicacion::inicio::{PUNTO_VENTA_PROVISIONAL, UBICACION_MOSTRADOR};
 use crate::aplicacion::seguridad::{self, UsuarioSesion};
-use crate::aplicacion::{caja, catalogo, compras, configuracion, consulta, devoluciones, productos, stock, usuarios, venta};
+use crate::aplicacion::{caja, catalogo, compras, configuracion, consulta, devoluciones, laboratorios, productos, stock, usuarios, venta};
 use crate::error::{ErrorApp, Resultado};
 use crate::{Bd, Rutas, SesionActiva, Sesiones};
 use rusqlite::Connection;
@@ -647,10 +647,48 @@ pub fn presentaciones_producto(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>
 }
 
 #[tauri::command]
-pub fn editar_producto(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, producto_id: i64, version: i64, nombre: String, stock_minimo: i64, dias_alerta_venc: i64) -> Resultado<()> {
+pub fn editar_producto(
+    bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, producto_id: i64, version: i64, nombre: String, stock_minimo: i64, dias_alerta_venc: i64,
+    laboratorio_id: Option<i64>, linea_id: Option<i64>,
+) -> Resultado<()> {
     con_sesion(&bd, &ses, Requisito::Permiso("catalogo.editar"), |c, u, ahora| {
-        productos::editar(c, producto_id, version, &productos::Cambios { nombre: &nombre, stock_minimo, dias_alerta_venc }, u.id, ahora)
+        productos::editar(c, producto_id, version, &productos::Cambios { nombre: &nombre, stock_minimo, dias_alerta_venc, laboratorio_id, linea_id }, u.id, ahora)
     })
+}
+
+#[tauri::command]
+pub fn listar_laboratorios(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, incluir_inactivos: bool) -> Resultado<Vec<laboratorios::FilaLaboratorio>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("catalogo.ver"), |c, _, _| laboratorios::listar(c, incluir_inactivos))
+}
+
+#[tauri::command]
+pub fn crear_laboratorio(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, nombre: String) -> Resultado<i64> {
+    con_sesion(&bd, &ses, Requisito::Permiso("catalogo.editar"), |c, u, ahora| laboratorios::crear_laboratorio(c, &nombre, u.id, ahora))
+}
+
+#[tauri::command]
+pub fn renombrar_laboratorio(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, laboratorio_id: i64, nombre: String) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("catalogo.editar"), |c, u, ahora| laboratorios::renombrar_laboratorio(c, laboratorio_id, &nombre, u.id, ahora))
+}
+
+#[tauri::command]
+pub fn cambiar_activo_laboratorio(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, laboratorio_id: i64, activo: bool) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("catalogo.editar"), |c, u, ahora| laboratorios::cambiar_activo_laboratorio(c, laboratorio_id, activo, u.id, ahora))
+}
+
+#[tauri::command]
+pub fn crear_linea(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, laboratorio_id: i64, nombre: String) -> Resultado<i64> {
+    con_sesion(&bd, &ses, Requisito::Permiso("catalogo.editar"), |c, u, ahora| laboratorios::crear_linea(c, laboratorio_id, &nombre, u.id, ahora))
+}
+
+#[tauri::command]
+pub fn renombrar_linea(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, linea_id: i64, nombre: String) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("catalogo.editar"), |c, u, ahora| laboratorios::renombrar_linea(c, linea_id, &nombre, u.id, ahora))
+}
+
+#[tauri::command]
+pub fn cambiar_activo_linea(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, linea_id: i64, activo: bool) -> Resultado<()> {
+    con_sesion(&bd, &ses, Requisito::Permiso("catalogo.editar"), |c, u, ahora| laboratorios::cambiar_activo_linea(c, linea_id, activo, u.id, ahora))
 }
 
 #[tauri::command]
