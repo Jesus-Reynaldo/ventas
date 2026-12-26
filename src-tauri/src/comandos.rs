@@ -3,7 +3,7 @@
 
 use crate::aplicacion::inicio::{PUNTO_VENTA_PROVISIONAL, UBICACION_MOSTRADOR};
 use crate::aplicacion::seguridad::{self, UsuarioSesion};
-use crate::aplicacion::{caja, catalogo, compras, configuracion, consulta, cuentas_proveedor, devoluciones, laboratorios, productos, stock, ubicaciones, usuarios, venta};
+use crate::aplicacion::{caja, catalogo, compras, configuracion, consulta, cuentas_proveedor, devoluciones, laboratorios, productos, reportes, stock, ubicaciones, usuarios, venta};
 use crate::error::{ErrorApp, Resultado};
 use crate::{Bd, Rutas, SesionActiva, Sesiones};
 use rusqlite::Connection;
@@ -826,6 +826,33 @@ pub struct LineaCompraDto {
     pub costo_bruto_centavos: i64,
     pub descuento_centavos: i64,
     pub temperatura_dc: Option<i64>,
+}
+
+// ---------------------------------------------------------------- Reportes
+
+#[tauri::command]
+pub fn reporte_ventas_dia(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, desde: String, hasta: String) -> Resultado<Vec<reportes::VentasDia>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("reportes.ver"), |c, _, _| reportes::ventas_por_dia(c, &desde, &hasta))
+}
+
+#[tauri::command]
+pub fn reporte_ventas_turno(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, desde: String, hasta: String) -> Resultado<Vec<reportes::VentasTurno>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("reportes.ver"), |c, _, _| reportes::ventas_por_turno(c, &desde, &hasta))
+}
+
+#[tauri::command]
+pub fn reporte_utilidad(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, desde: String, hasta: String) -> Resultado<Vec<reportes::UtilidadProducto>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("reportes.costos"), |c, _, _| reportes::utilidad(c, &desde, &hasta))
+}
+
+#[tauri::command]
+pub fn reporte_kardex(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, producto_id: i64, desde: String, hasta: String) -> Resultado<reportes::Kardex> {
+    con_sesion(&bd, &ses, Requisito::Permiso("reportes.costos"), |c, _, _| reportes::kardex(c, producto_id, &desde, &hasta))
+}
+
+#[tauri::command]
+pub fn reporte_libro_compras(bd: tauri::State<Bd>, ses: tauri::State<Sesiones>, desde: String, hasta: String) -> Resultado<Vec<reportes::FilaLibroCompras>> {
+    con_sesion(&bd, &ses, Requisito::Permiso("reportes.costos"), |c, _, _| reportes::libro_compras(c, &desde, &hasta))
 }
 
 // ---------------------------------------------------------------- Pagos y devoluciones al proveedor

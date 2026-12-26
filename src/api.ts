@@ -326,6 +326,74 @@ export interface CompraNueva {
   lineas: { presentacionId: number; cantidad: number; bonificacion: number; costoBrutoCentavos: number; descuentoCentavos: number; temperaturaDc: number | null }[];
 }
 
+export interface VentasDia {
+  fecha: string;
+  ventas: number;
+  totalCentavos: number;
+  devueltoCentavos: number;
+  netoCentavos: number;
+}
+
+export interface VentasTurno {
+  turnoId: number;
+  usuario: string;
+  abiertoEn: string;
+  cerradoEn: string | null;
+  estado: "ABIERTO" | "CERRADO";
+  ventas: number;
+  totalCentavos: number;
+  devueltoCentavos: number;
+  esperadoEfectivoCentavos: number;
+  contadoEfectivoCentavos: number | null;
+  diferenciaCentavos: number | null;
+}
+
+export interface UtilidadProducto {
+  productoId: number;
+  producto: string;
+  unidadBase: string;
+  unidades: number;
+  ingresoCentavos: number;
+  costoCentavos: number;
+  utilidadCentavos: number;
+  margenPb: number | null;
+  unidadesSinCosto: number;
+}
+
+export interface MovimientoKardex {
+  fechaHora: string;
+  tipo: string;
+  lote: string;
+  ubicacion: string;
+  cantidad: number;
+  saldo: number;
+  valorCentavos: number | null;
+  saldoValorCentavos: number;
+  motivo: string | null;
+  usuario: string;
+}
+
+export interface Kardex {
+  producto: string;
+  unidadBase: string;
+  saldoInicial: number;
+  saldoInicialValorCentavos: number;
+  movimientos: MovimientoKardex[];
+  incompleto: boolean;
+}
+
+export interface FilaLibroCompras {
+  compraId: number;
+  docFecha: string;
+  proveedor: string;
+  nit: string | null;
+  docTipo: string;
+  docNumero: string;
+  docAutorizacion: string | null;
+  totalCentavos: number;
+  saldoCentavos: number;
+}
+
 export interface FilaPorPagar {
   compraId: number;
   proveedorId: number;
@@ -457,6 +525,11 @@ export const api = {
   editarProveedor: (proveedorId: number, proveedor: { nombre: string; nit?: string; telefono?: string; email?: string }) =>
     llamar<void>("editar_proveedor", { proveedorId, proveedor }),
   cambiarActivoProveedor: (proveedorId: number, activo: boolean) => llamar<void>("cambiar_activo_proveedor", { proveedorId, activo }),
+  reporteVentasDia: (desde: string, hasta: string) => llamar<VentasDia[]>("reporte_ventas_dia", { desde, hasta }),
+  reporteVentasTurno: (desde: string, hasta: string) => llamar<VentasTurno[]>("reporte_ventas_turno", { desde, hasta }),
+  reporteUtilidad: (desde: string, hasta: string) => llamar<UtilidadProducto[]>("reporte_utilidad", { desde, hasta }),
+  reporteKardex: (productoId: number, desde: string, hasta: string) => llamar<Kardex>("reporte_kardex", { productoId, desde, hasta }),
+  reporteLibroCompras: (desde: string, hasta: string) => llamar<FilaLibroCompras[]>("reporte_libro_compras", { desde, hasta }),
   listarPorPagar: (soloPendientes: boolean) => llamar<FilaPorPagar[]>("listar_por_pagar", { soloPendientes }),
   pagosCompra: (compraId: number) => llamar<FilaPago[]>("pagos_compra", { compraId }),
   registrarPagoProveedor: (pago: { compraId: number; montoCentavos: number; medioPagoId: number; referencia?: string; observacion?: string }) =>

@@ -11,6 +11,7 @@ pub mod devoluciones;
 pub mod inicio;
 pub mod laboratorios;
 pub mod productos;
+pub mod reportes;
 pub mod seguridad;
 pub mod stock;
 pub mod ubicaciones;
