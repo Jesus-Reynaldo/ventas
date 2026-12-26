@@ -48,21 +48,23 @@ Cada parte tiene pruebas de Rust contra las migraciones reales y su pantalla.
 - **Compras (Fase 3):** proveedores, borrador, recepción por lotes con costo repartido exacto, confirmación contra `v_compra_descuadre`, excepciones con motivo.
 - **Venta y caja (Fase 4):** venta libre `SIN_FACTURA` con FEFO, pago mixto e idempotencia; turno, movimientos de caja y cierre con arqueo; ticket de 80 mm; devoluciones parciales, anulación y revisión de lo devuelto (reingreso o baja).
 
-## Por hacer, en este orden
+## Segunda tanda (2026-12-25 y 26)
 
-1. **Laboratorios y líneas:** alta, edición y desactivación; asignarlos al producto (la línea pertenece a un laboratorio, regla de `001`).
-2. **Ubicaciones y traslados:** crear ubicaciones (vendibles o no) y trasladar un lote entre ellas con un movimiento `TRASLADO` en cada lado.
-3. **Pagos y devoluciones al proveedor:** saldo por compra (`v_compra_saldo`), pagos en cada medio sin pasar el saldo, devolución por lote al proveedor (`v_devprov_descuadre`), prorrateo de un descuento global en las líneas (CP13) y temperatura de cadena de frío al recibir (CF1).
-4. **Reportes:** ventas por día y por turno, utilidad por venta con el costo de cada tramo (`v_costo_venta_tramo`), kardex valorizado por producto y libro de compras.
-5. **Descuentos, promociones y puntos (`002`):** descuento manual con tope por rol y autorización de un supervisor (`seguridad::autorizar`), promociones automáticas, clientes y puntos (acumulación y canje). Después, devolver ventas con descuento o puntos.
-6. **Conteo físico:** diseño en `docs/modelo/008_*` (conteo por ubicación, diferencias como ajustes con acta), migración 008 y pantalla.
-7. **Instalador:** `npm run tauri build` con ícono, nombre y versión propios; manual corto de operación y respaldo.
+Los siete pasos acordados están implementados, con pruebas de Rust (145 en total) y pantalla. Ninguno se probó todavía en la app real.
 
-Pendientes que no bloquean: probar el ticket con la impresora térmica real (ESC/POS solo si el controlador de Windows no sirve) y probar la pantalla de Compras en la app real.
+1. **Laboratorios y líneas** (`aplicacion/laboratorios.rs`, pestaña Laboratorios): alta, cambio de nombre y desactivación; el producto elige laboratorio y línea en Productos. Los nombres repetidos se comparan en Rust porque `NOCASE` no iguala tildes en mayúscula.
+2. **Ubicaciones y traslados** (`aplicacion/ubicaciones.rs`, pestañas Ubicaciones y Existencias → Trasladar): tipo general, cuarentena o destrucción (de `004`); el tipo solo cambia sin stock. Mostrador y Devoluciones son del sistema. Un traslado son dos `TRASLADO` que suman cero.
+3. **Pagos y devoluciones al proveedor** (`aplicacion/cuentas_proveedor.rs`, Compras → Por pagar y Devoluciones al proveedor): el efectivo sale del turno abierto como gasto. En compras: descuento global prorrateado por mayor resto (CP13) y temperatura de cadena de frío; fuera de rango se recibe solo en cuarentena (CF1 y CF2).
+4. **Reportes** (`aplicacion/reportes.rs`, pestaña Reportes): ventas por día y por turno, utilidad por tramo de lote, kardex valorizado y libro de compras. Los lotes sin costo se informan aparte.
+5. **Descuentos, promociones y puntos** (`dominio/descuentos.rs`, `aplicacion/promociones.rs`, `aplicacion/puntos.rs`, pestañas Promociones y Clientes): promociones de Fase 1, la mejor por lote; descuento manual por línea o al total con tope por rol y autorización de un supervisor verificada en el mismo comando; cotización previa (`cotizar_venta`); clientes, canje con tope, acumulación, vencimientos, deuda y ajustes; devoluciones que restituyen el canje y revierten lo ganado. El ticket muestra los importes brutos y el descuento en su línea.
+6. **Conteo físico** (diseño `docs/modelo/008_conteo_fisico.*`, migración 008, `aplicacion/conteos.rs`, pestaña Conteo físico).
+7. **Instalador**: NSIS en español, por usuario, versión 0.2.0, ícono propio; `docs/manual_operacion.md`.
+
+Pendientes que no bloquean: probar todo en la app real, probar el ticket con la impresora térmica (ESC/POS solo si el controlador de Windows no sirve), promociones NXM y combos (Fase 2 del 002), exportar reportes.
 
 ## Qué falta definir
 
-- **Diseño:** conteo físico y actas de baja (paso 6), orden de compra.
+- **Diseño:** orden de compra.
 - **Fuera del alcance por ahora:** plazos de recetas, reglas de controlados y fórmulas del SIAT (necesitan al regente, el SEDES y el piloto del SIAT).
 - **Operación:** impresoras, lector de códigos de barras, equipo de caja, quién instala y respalda.
 
